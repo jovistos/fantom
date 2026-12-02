@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fantom-canonarc"
+version = "0.1.0"
+description = "CanonArc epistemic/POV evaluation harness for the FANToM benchmark"
+readme = "README-CANONARC.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "FANToM CanonArc integration" }]
+dependencies = [
+    "canonarc>=0.2.0",
+    "torch>=2.1",
+    "transformers>=4.34",
+    "sentence-transformers>=2.2",
+    "evaluate>=0.4",
+    "pandas>=2.0",
+    "numpy>=1.26",
+    "scikit-learn>=1.3",
+    "openai>=1.0",
+    "python-dotenv>=1.0",
+    "colorful>=0.5",
+    "tqdm>=4.66",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.4", "mypy>=1.10"]
+
+[project.scripts]
+fantom-canonarc = "fantom_canonarc.cli:main"
+fantom-raw = "fantom_canonarc.raw_cli:main"
+fantom-benchmark = "fantom_canonarc.benchmark:main"
+fantom-oracle = "fantom_canonarc.oracle:main"
+fantom-doctor = "fantom_canonarc.doctor:main"
+
+[tool.setuptools]
+# Only the integration package is installed. The upstream FANToM tree stays at
+# the repo root and is made importable by fantom_canonarc.config.
+packages = ["fantom_canonarc"]
+
+[tool.uv.sources]
+# `uv sync` should use the sibling checkout instead of PyPI.
+canonarc = { path = "../canonarc", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Pinned fork of upstream eval_fantom.py: keep its inherited style intact so it
+# remains easy to diff against the upstream file.
+"fantom_canonarc/eval_base.py" = ["UP", "SIM", "PIE", "BLE001", "F401", "S112"]
