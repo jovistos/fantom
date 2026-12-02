@@ -49,6 +49,7 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.ruff_cache/
 cover/
 
 # Translations
@@ -159,5 +160,16 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
-# data
-data/
+# Generated / runtime data.  The benchmark dataset under data/fantom/ is input,
+# not output, so it stays tracked.
+#
+# resumable per-model benchmark cache (responses, presence caches, manifests)
+data/cache/
+# reports, token stats, usage tables, comparison tables
+data/results/
+data/logs/
+data/tmp/
+data/benchmarks/
+data/*.tmp
+*.jsonl.tmp
+*.progress.json
