@@ -21,7 +21,13 @@ from typing import Any
 
 from tqdm import tqdm
 
-from fantom_canonarc.compat import _summarize_metric, write_progress_snapshot
+from fantom_canonarc.compat import (
+    _summarize_metric,
+    build_inference_audit_record,
+    make_qa_cache_key,
+    record_cache_key,
+    write_progress_snapshot,
+)
 from fantom_canonarc.config import DEFAULT_PRESENCE_CACHE_DIR
 from fantom_canonarc.dialogue import (
     _parse_turns_and_speakers,
@@ -35,16 +41,22 @@ from fantom_canonarc.ingestion import (
     build_ingested_conversation,
     ingest_conversation_into_canonarc,
 )
-from fantom_canonarc.list_resolution import resolve_list_response_via_canonarc
+from fantom_canonarc.list_resolution import (
+    COHORT_LIST_MODES,
+    resolve_list_response_via_canonarc,
+)
 from fantom_canonarc.presence import (
     PresenceSegmentCache,
     validate_presence_segments,
 )
-from fantom_canonarc.prompts import build_canonarc_prompt
+from fantom_canonarc.prompts import (
+    build_canonarc_prompt,
+    extract_pov_chain_from_question,
+    extract_target_character_from_binary_question,
+)
 from fantom_canonarc.sampling import (
     DEFAULT_SAMPLE_SEED,
     format_sample_slice_suffix,
-    is_stratified_subsampling,
 )
 
 
@@ -83,7 +95,6 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
             sample_seed = DEFAULT_SAMPLE_SEED
         model_name_suffix = self.args.model.split("/")[-1]
         slice_suffix = format_sample_slice_suffix(max_sets, sample_fraction, sample_seed)
-        cache_slice_suffix = slice_suffix if is_stratified_subsampling(sample_fraction) else ""
         raw_ver = getattr(self.args, "canonarc_version", None)
         ver_clean = re.sub(r"[^A-Za-z0-9._-]+", "_", str(raw_ver).strip()).strip("._-") if raw_ver else ""
         ver_suffix = f"_{ver_clean}" if ver_clean else ""
@@ -111,7 +122,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
         )
         self.cache_filename_suffix = (
             f"_{self.args.conversation_input_type}_input_{model_name_suffix}"
-            f"_canonarc{ver_suffix}{self.variant_suffix}{tag_suffix}{cache_slice_suffix}_cot-{self.args.use_cot}.json"
+            f"_canonarc{ver_suffix}{self.variant_suffix}{tag_suffix}_cot-{self.args.use_cot}.json"
         )
         self._ingested_cache: dict[str, IngestedConversation] = {}
         cache_dir = getattr(self.args, "presence_cache_dir", DEFAULT_PRESENCE_CACHE_DIR)
@@ -336,10 +347,10 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
 
         return cache_hits, cache_misses, ingest_records, validation_records
 
-    def _load_completed_savepoint(self) -> tuple[dict[int, dict[str, Any]], str]:
+    def _load_completed_savepoint(self) -> tuple[dict[str, dict[str, Any]], str]:
         responses_filename = "model_responses" + self.cache_filename_suffix + "l"  # jsonl
         response_filename_path = os.path.join(self.output_dir, responses_filename)
-        completed: dict[int, dict[str, Any]] = {}
+        completed_by_key: dict[str, dict[str, Any]] = {}
         if os.path.exists(response_filename_path):
             print(f"File {response_filename_path} exists. Reading cached responses from file...")
             with open(response_filename_path, "r", encoding="utf-8") as f:
@@ -349,26 +360,57 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                         continue
                     try:
                         rec = json.loads(line)
-                        completed[int(rec["index"])] = rec
+                        key = record_cache_key(rec)
+                        if key is not None:
+                            completed_by_key[key] = rec
                     except (json.JSONDecodeError, KeyError, ValueError):
                         print(f"[CanonArc Cache] Skipping malformed line {line_no} in {response_filename_path}")
-        return completed, response_filename_path
+        return completed_by_key, response_filename_path
 
     def get_responses_from_file(self, response_filename):
         setup = response_filename.removeprefix("model_responses").removesuffix(".jsonl")
-        assert setup == self.output_filename_suffix.removesuffix(".json"), (
-            "The response file name does not match the output file name"
-        )
+        valid_setups = {
+            self.output_filename_suffix.removesuffix(".json"),
+            self.cache_filename_suffix.removesuffix(".json"),
+        }
+        assert setup in valid_setups, "The response file name does not match the output or cache file name"
         response_file = os.path.join(self.output_dir, response_filename)
-        completed: dict[int, dict[str, Any]] = {}
+        completed_by_key: dict[str, dict[str, Any]] = {}
+        completed_by_index: dict[int, dict[str, Any]] = {}
         with open(response_file, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:
                     continue
                 rec = json.loads(line)
-                completed[int(rec["index"])] = rec
-        self._completed_records = [completed[i] for i in sorted(completed)]
+                key = record_cache_key(rec)
+                if key is not None:
+                    completed_by_key[key] = rec
+                if "index" in rec:
+                    completed_by_index[int(rec["index"])] = rec
+
+        # When reading from a unified cache for a subsampled run, match by stable qa_key
+        # if all projected prompts are available; otherwise fall back to index order.
+        if len(completed_by_index) == len(self.flattened_fantom) and all(
+            i in completed_by_index for i in range(len(self.flattened_fantom))
+        ):
+            self._completed_records = [completed_by_index[i] for i in range(len(self.flattened_fantom))]
+        else:
+            matched: list[dict[str, Any]] = []
+            for qa in self.flattened_fantom:
+                ingested = self._get_or_ingest(qa["context"])
+                prompt = build_canonarc_prompt(
+                    ingested,
+                    qa,
+                    self.prompt_header,
+                    binary_mode=self.canonarc_binary_mode,
+                    binary_context=self.canonarc_binary_context,
+                    binary_reference=self.canonarc_binary_reference,
+                    list_mode=self.canonarc_list_mode,
+                )
+                k = make_qa_cache_key(str(qa.get("set_id", "")), str(qa.get("question_type", "")), prompt)
+                matched.append(completed_by_key[k])
+            self._completed_records = matched
         return [rec["response"] for rec in self._completed_records]
 
     def run_batch_inference(self):
@@ -476,17 +518,23 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
         ]
 
         # 3. Sort inference queue by (conversation, prompt prefix) for KV-cache reuse,
-        #    while saving/resuming by original index so scoring order is unchanged.
+        #    while saving/resuming by stable qa_key so 0.1 -> 0.2 -> 1.0 reuse every
+        #    completed inference without re-running it.
         ordered_indices = sort_inference_indices(self.flattened_fantom, projected_inputs)
-        completed, response_filename_path = self._load_completed_savepoint()
+        completed_by_key, response_filename_path = self._load_completed_savepoint()
         total = len(projected_inputs)
-        pending_indices = [idx for idx in ordered_indices if idx not in completed]
+        qa_keys = [
+            make_qa_cache_key(str(qa.get("set_id", "")), str(qa.get("question_type", "")), prompt)
+            for qa, prompt in zip(self.flattened_fantom, projected_inputs)
+        ]
+        pending_indices = [idx for idx in ordered_indices if qa_keys[idx] not in completed_by_key]
+        cached_count = total - len(pending_indices)
         workers = max(1, int(getattr(self.args, "max_workers", None) or self.args.batch_size or 1))
         qa_start = time.perf_counter()
         newly_done = 0
 
         print(
-            f"[CanonArc] Generating {len(pending_indices)} responses ({len(completed)}/{total} cached, workers={workers})..."
+            f"[CanonArc] Generating {len(pending_indices)} responses ({cached_count}/{total} cached, workers={workers})..."
         )
         write_progress_snapshot(
             self.progress_file,
@@ -494,16 +542,24 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                 "mode": "canonarc",
                 "phase": "qa",
                 "model": self.args.model,
-                "completed": len(completed),
+                "completed": cached_count,
                 "total": total,
                 "remaining": len(pending_indices),
-                "pct": round(100.0 * len(completed) / max(1, total), 2),
+                "pct": round(100.0 * cached_count / max(1, total), 2),
                 "elapsed_s": 0.0,
                 "rate_qps": 0.0,
                 "eta_s": None,
                 "updated_at": datetime.now(UTC).isoformat(),
             },
         )
+
+        canonarc_mode_meta = {
+            "version": getattr(self.args, "canonarc_version", None),
+            "binary_mode": self.canonarc_binary_mode,
+            "binary_context": self.canonarc_binary_context,
+            "binary_reference": self.canonarc_binary_reference,
+            "list_mode": self.canonarc_list_mode,
+        }
 
         def _run_one(idx: int):
             prompt_text = projected_inputs[idx]
@@ -516,7 +572,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
         if pending_indices:
             with (
                 open(response_filename_path, "a", encoding="utf-8") as f,
-                tqdm(total=total, initial=len(completed), desc="CanonArc QA") as pbar,
+                tqdm(total=total, initial=cached_count, desc="CanonArc QA") as pbar,
                 ThreadPoolExecutor(max_workers=workers) as pool,
             ):
                 pending_iter = iter(pending_indices)
@@ -531,34 +587,71 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                     for fut in done_set:
                         idx, prompt_text, detail = fut.result()
                         qa = self.flattened_fantom[idx]
+                        ingested = self._get_or_ingest(qa["context"])
                         raw_content = detail.get("content", "")
                         parsed = self.parse_response(raw_content)
-                        record: dict[str, Any] = {
-                            "index": idx,
-                            "set_id": qa.get("set_id"),
-                            "question_type": qa.get("question_type"),
-                            "input_prompt": prompt_text,
-                            "response": parsed,
-                            "raw_response": raw_content,
-                            "reasoning_content": detail.get("reasoning_content", ""),
-                            "finish_reason": detail.get("finish_reason"),
-                            "prompt_tokens": int(detail.get("prompt_tokens", 0) or 0),
-                            "completion_tokens": int(detail.get("completion_tokens", 0) or 0),
-                            "reasoning_tokens": int(detail.get("reasoning_tokens", 0) or 0),
-                            "total_tokens": int(detail.get("total_tokens", 0) or 0),
-                            "attempts": int(detail.get("attempts", 1) or 1),
-                            "latency_s": float(detail.get("latency_s", 0.0) or 0.0),
-                        }
-                        if qa.get("question_type", "").endswith(":list"):
-                            resolved = resolve_list_response_via_canonarc(
-                                self._get_or_ingest(qa["context"]),
-                                parsed,
-                                qa=qa,
-                                list_mode=self.canonarc_list_mode,
+                        qtype = str(qa.get("question_type", ""))
+                        pov_chain: list[str] | None = None
+                        if qtype.startswith("tom:belief:"):
+                            pov_chain = extract_pov_chain_from_question(
+                                str(qa.get("question", "")),
+                                ingested.characters,
+                                tom_type=qa.get("tom_type"),
                             )
-                            record["raw_turn_response"] = parsed
-                            record["response"] = resolved
-                        completed[idx] = record
+                        elif qtype.endswith(":binary"):
+                            target = extract_target_character_from_binary_question(
+                                str(qa.get("question", "")), ingested.characters
+                            )
+                            pov_chain = [target] if target else []
+
+                        canonarc_extra: dict[str, Any] = {
+                            "canonarc_mode": canonarc_mode_meta,
+                            "canonarc_characters": ingested.characters,
+                            "canonarc_turn_count": len(ingested.turns),
+                            "canonarc_pov_chain": pov_chain,
+                        }
+                        final_response = parsed
+                        if qtype.endswith(":list"):
+                            canonarc_extra["raw_turn_response"] = parsed
+                            if self.canonarc_list_mode in COHORT_LIST_MODES:
+                                model_answer_resolved = resolve_list_response_via_canonarc(
+                                    ingested,
+                                    parsed,
+                                    qa=qa,
+                                    list_mode="turn",
+                                )
+                                cohort_resolved = resolve_list_response_via_canonarc(
+                                    ingested,
+                                    parsed,
+                                    qa=qa,
+                                    list_mode=self.canonarc_list_mode,
+                                )
+                                canonarc_extra["model_answer_resolved_response"] = model_answer_resolved
+                                canonarc_extra["cohort_resolved_response"] = cohort_resolved
+                                canonarc_extra["cohort_list_mode"] = self.canonarc_list_mode
+                                # Keep primary response stream as model-answer CanonArc.
+                                final_response = model_answer_resolved
+                            else:
+                                resolved = resolve_list_response_via_canonarc(
+                                    ingested,
+                                    parsed,
+                                    qa=qa,
+                                    list_mode=self.canonarc_list_mode,
+                                )
+                                final_response = resolved
+
+                        record = build_inference_audit_record(
+                            idx=idx,
+                            qa=qa,
+                            base_prompt=prompt_text,
+                            sent_prompt=prompt_text,
+                            parsed_response=final_response,
+                            detail=detail,
+                            model_name=self.args.model,
+                            mode="canonarc",
+                            extra=canonarc_extra,
+                        )
+                        completed_by_key[qa_keys[idx]] = record
                         json.dump(record, f)
                         f.write("\n")
                         newly_done += 1
@@ -571,7 +664,8 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                     f.flush()
                     elapsed = time.perf_counter() - qa_start
                     rate = newly_done / elapsed if elapsed > 0 else 0.0
-                    remaining = total - len(completed)
+                    done_now = cached_count + newly_done
+                    remaining = total - done_now
                     eta = remaining / rate if rate > 0 else None
                     write_progress_snapshot(
                         self.progress_file,
@@ -579,10 +673,10 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                             "mode": "canonarc",
                             "phase": "qa",
                             "model": self.args.model,
-                            "completed": len(completed),
+                            "completed": done_now,
                             "total": total,
                             "remaining": remaining,
-                            "pct": round(100.0 * len(completed) / max(1, total), 2),
+                            "pct": round(100.0 * done_now / max(1, total), 2),
                             "elapsed_s": round(elapsed, 1),
                             "rate_qps": round(rate, 3),
                             "eta_s": round(eta, 1) if eta is not None else None,
@@ -590,7 +684,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                         },
                     )
 
-        self._completed_records = [completed[i] for i in range(total)]
+        self._completed_records = [completed_by_key[qa_keys[i]] for i in range(total)]
         model_responses = [rec["response"] for rec in self._completed_records]
 
         qa_total_tokens = sum(int(r.get("total_tokens", 0) or 0) for r in self._completed_records)
@@ -600,6 +694,88 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
             f"(ingestion={ingest_usage.get('total_tokens', 0):,}, qa={qa_total_tokens:,})"
         )
         return model_responses
+
+    def _build_cohort_evaluated_outputs(
+        self,
+        evaluated_outputs: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Re-evaluate only ``:list`` rows using the active diagnostic cohort mode.
+
+        Reuses all non-list evaluations (including belief embeddings) so dual
+        reporting incurs no extra LLM or embedding-model work.
+        """
+        records = getattr(self, "_completed_records", None) or []
+        cohort_outputs: list[dict[str, Any]] = []
+        for idx, qa in enumerate(evaluated_outputs):
+            row = dict(qa)
+            if str(qa.get("question_type", "")).endswith(":list"):
+                rec = records[idx] if idx < len(records) else {}
+                cohort_pred = rec.get("cohort_resolved_response")
+                if cohort_pred is None:
+                    raw_turns = rec.get("raw_turn_response", "")
+                    ingested = self._get_or_ingest(qa["context"])
+                    cohort_pred = resolve_list_response_via_canonarc(
+                        ingested,
+                        raw_turns,
+                        qa=qa,
+                        list_mode=self.canonarc_list_mode,
+                    )
+                res, exc, inc = self.evaluate_list_q(qa, cohort_pred)
+                row["prediction"] = cohort_pred
+                row["result"] = res
+                row["excluded_aware_character"] = exc
+                row["included_unaware_character"] = inc
+                # Annotate primary evaluated row so evaluated_responses_*.json keeps both.
+                qa["cohort_list_mode"] = self.canonarc_list_mode
+                qa["cohort_prediction"] = cohort_pred
+                qa["cohort_result"] = res
+            cohort_outputs.append(row)
+        return cohort_outputs
+
+    def _score_reports_quiet(self, qa_results: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        import pandas as pd
+
+        df = pd.DataFrame(qa_results)
+        if self.args.conversation_input_type == "short":
+            df.drop(
+                df[(df["question_type"].str.endswith(":binary")) & (df["correct_answer"] == "no:long")].index,
+                inplace=True,
+            )
+        df["conversation_id"] = df["set_id"].map(lambda x: x.split("-")[0])
+        df["part_id"] = df["set_id"].map(lambda x: "-".join(x.split("-")[:2]))
+        return {
+            "fantom": self.score_and_analyze(df, target_scenario="inaccessible"),
+            "control_task": self.score_and_analyze(df, target_scenario="accessible"),
+        }
+
+    def _print_dual_cohort_summary(
+        self,
+        primary_reports: dict[str, dict[str, Any]],
+        cohort_reports: dict[str, dict[str, Any]],
+    ) -> None:
+        agg = self.args.aggregation_target
+        mode_label = self.canonarc_list_mode
+        print(f"\n[[ Dual Report: Model-Answer (primary) vs Cohort-Resolved (diagnostic: {mode_label}) ]]")
+        print(f"{'Metric':<46} {'Model-Answer':>14} {f'{mode_label}':>14} {'Delta':>10}")
+        print("-" * 88)
+        for report_key, scenario in (("fantom", "inaccessible"), ("control_task", "accessible")):
+            p_rep = primary_reports[report_key]
+            c_rep = cohort_reports[report_key]
+            keys = [
+                f"{scenario}:{agg}:ALL*",
+                f"{scenario}:{agg}:ALL",
+                f"{scenario}:answerability:list",
+                f"{scenario}:info_accessibility:list",
+                f"{scenario}:set:ALL_character",
+                f"{scenario}:set:character_answer_consistency",
+            ]
+            for k in keys:
+                pv = p_rep.get(k)
+                cv = c_rep.get(k)
+                if isinstance(pv, (int, float)) and isinstance(cv, (int, float)):
+                    delta = cv - pv
+                    print(f"{k:<46} {pv:>13.3f} {cv:>13.3f} {delta:>+10.3f}")
+        print()
 
     def run(self):
         os.makedirs(self.output_dir, exist_ok=True)
@@ -611,4 +787,14 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
 
         evaluated_outputs = self.evaluate_response(self.flattened_fantom, model_responses)
         reports = self.run_reports(evaluated_outputs)
+
+        if self.canonarc_list_mode in COHORT_LIST_MODES:
+            cohort_evaluated_outputs = self._build_cohort_evaluated_outputs(evaluated_outputs)
+            cohort_reports = self._score_reports_quiet(cohort_evaluated_outputs)
+            self._print_dual_cohort_summary(reports, cohort_reports)
+            for key in ("fantom", "control_task"):
+                reports[key]["primary_metric_mode"] = "model_answer"
+                reports[key]["diagnostic_list_mode"] = self.canonarc_list_mode
+                reports[key]["diagnostic_cohort_report"] = cohort_reports[key]
+
         self.dump_report_outputs(reports, evaluated_outputs)

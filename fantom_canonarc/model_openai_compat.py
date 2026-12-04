@@ -21,9 +21,42 @@ from openai import OpenAI
 from agents.base import AsyncBaseAgent
 from fantom_canonarc.config import load_env_files
 
+# GPT-5/GPT-6/o-series chat-completions models reject the legacy ``max_tokens``
+# parameter (they require ``max_completion_tokens``) and only accept the default
+# temperature.  Older OpenAI models (gpt-4o, gpt-4.1, ...) keep the legacy API.
+_NEW_PARAM_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4", "chat-latest")
+
+# Models documented to reject ``reasoning_effort="none"`` (and usually
+# ``"minimal"`` too).  For these, the lowest supported effort is ``"low"``.
+_NO_NONE_EFFORT_MODEL_PREFIXES = ("gpt-6.1-sol", "gpt-6-astra", "gpt-6.2")
+
+_warned_effort_fallback = False
+
+
+def _needs_new_token_params(model: str) -> bool:
+    return str(model).lower().startswith(_NEW_PARAM_MODEL_PREFIXES)
+
+
+def _normalize_reasoning_effort(model: str, effort):
+    """Downgrade ``none``/``minimal`` to ``low`` for models that reject them."""
+    global _warned_effort_fallback
+    if effort in ("none", "minimal") and str(model).lower().startswith(
+        _NO_NONE_EFFORT_MODEL_PREFIXES
+    ):
+        if not _warned_effort_fallback:
+            print(
+                f"[OpenAICompatAgent] {model} rejects reasoning_effort={effort!r}; "
+                "using the lowest supported effort 'low' instead."
+            )
+            _warned_effort_fallback = True
+        return "low"
+    return effort
+
 
 class OpenAICompatAgent(AsyncBaseAgent):
     """OpenAI-compatible chat completions agent supporting DeepSeek, Gemini, OpenAI, and LM Studio."""
+
+    supports_messages = True
 
     def __init__(self, kwargs: dict):
         super().__init__()
@@ -107,6 +140,13 @@ class OpenAICompatAgent(AsyncBaseAgent):
         if r_tok is None:
             details = getattr(usage, "completion_tokens_details", None) if usage is not None else None
             r_tok = int(getattr(details, "reasoning_tokens", 0) or 0) if details is not None else 0
+        cached_tok = meta.get("cached_prompt_tokens")
+        if cached_tok is None and usage is not None:
+            p_details = getattr(usage, "prompt_tokens_details", None)
+            if p_details is not None:
+                raw_cached = getattr(p_details, "cached_tokens", None)
+                if raw_cached is not None:
+                    cached_tok = int(raw_cached)
         return {
             "content": content,
             "reasoning_content": (reasoning or "").strip(),
@@ -114,47 +154,103 @@ class OpenAICompatAgent(AsyncBaseAgent):
             "prompt_tokens": int(p_tok),
             "completion_tokens": int(c_tok),
             "reasoning_tokens": int(r_tok),
+            "cached_prompt_tokens": int(cached_tok) if cached_tok is not None else None,
             "total_tokens": int(p_tok) + int(c_tok),
             "attempts": int(meta.get("attempts", 1)),
             "latency_s": round(float(meta.get("latency_s", 0.0)), 3),
+            "response_model": getattr(output, "model", None),
+            "completion_id": getattr(output, "id", None),
+            "system_fingerprint": getattr(output, "system_fingerprint", None),
+            "request_temperature": meta.get("request_temperature"),
+            "request_max_tokens": meta.get("request_max_tokens"),
+            "request_reasoning_effort": meta.get("request_reasoning_effort"),
+            "retry_errors": meta.get("retry_errors", []),
         }
 
-    def generate(self, prompt: str, temperature=None, max_tokens=None, response_format=None):
+    def _build_messages(self, prompt: str | list[dict[str, str]]) -> list[dict[str, str]]:
+        apply_no_think = getattr(self.args, "no_think", False) and "qwen" in str(self.args.model).lower()
+        if isinstance(prompt, str):
+            text = f"{prompt}\n/no_think" if (apply_no_think and "/no_think" not in prompt) else prompt
+            return [{"role": "user", "content": text}]
+        messages = [dict(m) for m in prompt]
+        if apply_no_think and messages:
+            for msg in reversed(messages):
+                if msg.get("role") == "user":
+                    content = str(msg.get("content", ""))
+                    if "/no_think" not in content:
+                        msg["content"] = f"{content}\n/no_think"
+                    break
+        return messages
+
+    def _effective_response_format(self, response_format: dict | None, *, is_local: bool) -> dict | None:
+        if response_format is None:
+            return None
+        fmt_type = response_format.get("type") if isinstance(response_format, dict) else None
+        # DeepSeek's OpenAI-compatible API supports json_object but not json_schema.
+        if fmt_type == "json_schema" and "deepseek" in str(self.args.model).lower():
+            return {"type": "json_object"}
+        # Local LM Studio supports json_schema grammar decoding, but older builds reject json_object.
+        if is_local and fmt_type == "json_object":
+            return None
+        return response_format
+
+    @staticmethod
+    def _downgrade_response_format(response_format: dict | None, *, is_local: bool) -> dict | None:
+        if not isinstance(response_format, dict):
+            return None
+        if response_format.get("type") == "json_schema" and not is_local:
+            return {"type": "json_object"}
+        return None
+
+    def generate(
+        self,
+        prompt: str | list[dict[str, str]],
+        temperature=None,
+        max_tokens=None,
+        response_format=None,
+    ):
         temp = self.args.temperature if temperature is None else temperature
         mtok = self.args.max_tokens if max_tokens is None else max_tokens
         last_err: Exception | None = None
         # /no_think is a Qwen3 chat-template control token. For other models the
         # thinking state is controlled by the server/LM Studio load config, so
         # appending the token would only inject arbitrary text into the prompt.
-        if (
-            getattr(self.args, "no_think", False)
-            and "qwen" in str(self.args.model).lower()
-            and "/no_think" not in prompt
-        ):
-            prompt = f"{prompt}\n/no_think"
+        messages = self._build_messages(prompt)
+        is_local = str(self.client.base_url).startswith(("http://localhost", "http://127.0.0.1"))
+        active_response_format = self._effective_response_format(response_format, is_local=is_local)
         t_start = time.perf_counter()
         call_prompt_tokens = 0
         call_completion_tokens = 0
         call_reasoning_tokens = 0
+        call_cached_tokens: int | None = None
+        retry_errors: list[str] = []
         attempts = 0
         for attempt in range(8):
             attempts += 1
             try:
                 req_kwargs: dict = {
                     "model": self.args.model,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": temp,
-                    "max_tokens": mtok,
+                    "messages": messages,
                 }
-                effort = getattr(self.args, "reasoning_effort", None)
-                is_local = str(self.client.base_url).startswith(("http://localhost", "http://127.0.0.1"))
+                if _needs_new_token_params(self.args.model):
+                    # GPT-5/GPT-6/o-series: new completion-token budget name and
+                    # default-only temperature.
+                    req_kwargs["max_completion_tokens"] = mtok
+                    sent_temperature = None
+                else:
+                    req_kwargs["temperature"] = temp
+                    req_kwargs["max_tokens"] = mtok
+                    sent_temperature = temp
+                effort = _normalize_reasoning_effort(
+                    self.args.model, getattr(self.args, "reasoning_effort", None)
+                )
                 if effort is not None:
                     # Send effort for local LM Studio too: its OpenAI-compatible
                     # surface accepts reasoning_effort and maps it to the model's
                     # supported reasoning setting (off/low/medium/xhigh/on).
                     req_kwargs["reasoning_effort"] = effort
-                if response_format is not None and not is_local:
-                    req_kwargs["response_format"] = response_format
+                if active_response_format is not None:
+                    req_kwargs["response_format"] = active_response_format
                 completion = self.client.chat.completions.create(**req_kwargs)
                 usage = getattr(completion, "usage", None)
                 p_tok = 0
@@ -166,6 +262,11 @@ class OpenAICompatAgent(AsyncBaseAgent):
                     details = getattr(usage, "completion_tokens_details", None)
                     if details is not None:
                         r_tok = int(getattr(details, "reasoning_tokens", 0) or 0)
+                    p_details = getattr(usage, "prompt_tokens_details", None)
+                    if p_details is not None:
+                        raw_cached = getattr(p_details, "cached_tokens", None)
+                        if raw_cached is not None:
+                            call_cached_tokens = (call_cached_tokens or 0) + int(raw_cached)
                 call_prompt_tokens += p_tok
                 call_completion_tokens += c_tok
                 call_reasoning_tokens += r_tok
@@ -176,6 +277,7 @@ class OpenAICompatAgent(AsyncBaseAgent):
                     self.total_calls += 1
                 content = (completion.choices[0].message.content or "").strip()
                 if not content and attempt < 7:
+                    retry_errors.append(f"empty_content(max_tokens={mtok})")
                     mtok = min(mtok * 2, 8192)
                     print(
                         f"[OpenAICompatAgent] Empty content (reasoning budget hit); retrying with max_tokens={mtok}..."
@@ -189,8 +291,13 @@ class OpenAICompatAgent(AsyncBaseAgent):
                             "prompt_tokens": call_prompt_tokens,
                             "completion_tokens": call_completion_tokens,
                             "reasoning_tokens": call_reasoning_tokens,
+                            "cached_prompt_tokens": call_cached_tokens,
                             "attempts": attempts,
                             "latency_s": time.perf_counter() - t_start,
+                            "request_temperature": sent_temperature,
+                            "request_max_tokens": mtok,
+                            "request_reasoning_effort": effort,
+                            "retry_errors": retry_errors,
                         },
                     )
                 except Exception:  # noqa: BLE001,S110 - metadata is best-effort
@@ -198,6 +305,20 @@ class OpenAICompatAgent(AsyncBaseAgent):
                 return completion
             except Exception as exc:  # noqa: BLE001
                 last_err = exc
+                err_text = str(exc)
+                retry_errors.append(f"{type(exc).__name__}: {err_text}")
+                # If the backend rejects response_format/json_schema (typically HTTP 400),
+                # immediately downgrade response_format instead of retrying the same bad request.
+                if active_response_format is not None and any(
+                    tok in err_text.lower() for tok in ("response_format", "json_schema", "structured output")
+                ):
+                    downgraded = self._downgrade_response_format(active_response_format, is_local=is_local)
+                    print(
+                        f"[OpenAICompatAgent] response_format rejected ({exc}); "
+                        f"downgrading to {downgraded} and retrying..."
+                    )
+                    active_response_format = downgraded
+                    continue
                 wait_s = min(2**attempt, 20) + random.uniform(0.2, 1.5)
                 print(f"[OpenAICompatAgent] Attempt {attempt + 1} failed ({exc}); retrying in {wait_s:.1f}s...")
                 time.sleep(wait_s)

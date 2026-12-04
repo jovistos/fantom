@@ -23,7 +23,7 @@ from fantom_canonarc.dialogue import split_speaker_label
 # linker window/prompt, or anything else that changes ``turn_present`` or
 # ``recap_updates`` changes. ``PresenceSegmentCache.get_full`` rejects entries with
 # a different version so old masks can never be silently reused.
-PRESENCE_SCHEMA_VERSION = 2
+PRESENCE_SCHEMA_VERSION = 3
 
 NON_CHARACTER_LABELS = {
     "everyone",
@@ -42,6 +42,17 @@ _LEAVE_CUE_RE = re.compile(
 )
 _RETURN_CUE_RE = re.compile(r"\b(i['’]?m back|i am back)\b", re.IGNORECASE)
 _WELCOME_BACK_RE = re.compile(r"\b(welcome back|good to see you again|glad you['’]?re back)\b", re.IGNORECASE)
+_JOIN_CUE_RE = re.compile(
+    r"\b(sorry i['’]?m late|sorry i am late|"
+    r"couldn['’]t help(?: but)? (?:overhear(?:ing)?|eavesdrop(?:ping)?)|"
+    r"(?:can|may) i join|mind if i join)\b",
+    re.IGNORECASE,
+)
+_JOIN_WELCOME_RE = re.compile(
+    r"\b((?:nice|good|great|glad|happy|lovely) (?:of you to |to have you |to see you |you could )?join(?:ing)? us|"
+    r"thanks for joining|welcome to (?:the|our) (?:conversation|discussion|chat|group))\b",
+    re.IGNORECASE,
+)
 
 
 def _add_validation_flag(
@@ -118,12 +129,14 @@ def validate_presence_segments(
     for idx, (t, spk, utt) in enumerate(turns):
         text = utt or ""
         prev_t = turns[idx - 1][0] if idx > 0 else None
+        prev_t2 = turns[idx - 2][0] if idx > 1 else None
         next_t = turns[idx + 1][0] if idx + 1 < len(turns) else None
         next_t2 = turns[idx + 2][0] if idx + 2 < len(turns) else None
         present_now = set(present_by_turn.get(t, []))
         present_next = set(present_by_turn.get(next_t, [])) if next_t is not None else set()
         present_next2 = set(present_by_turn.get(next_t2, [])) if next_t2 is not None else set()
         present_prev = set(present_by_turn.get(prev_t, [])) if prev_t is not None else set()
+        present_prev2 = set(present_by_turn.get(prev_t2, [])) if prev_t2 is not None else set()
 
         for speaker in split_speaker_label(spk):
             if _LEAVE_CUE_RE.search(text) and speaker in present_next and speaker in present_next2:
@@ -142,6 +155,14 @@ def validate_presence_segments(
                     t,
                     f"{speaker} says a return cue but was already present at the previous turn",
                 )
+            elif _JOIN_CUE_RE.search(text) and speaker in present_prev:
+                _add_validation_flag(
+                    flags,
+                    "warning",
+                    "join_cue_without_absence",
+                    t,
+                    f"{speaker} says a join cue but was already present at the previous turn",
+                )
 
         if _WELCOME_BACK_RE.search(text) and prev_t is not None:
             returning = present_now - present_prev
@@ -152,6 +173,17 @@ def validate_presence_segments(
                     "welcome_back_without_joiner",
                     t,
                     "welcome-back cue but no character newly appears in turn_present",
+                )
+        elif _JOIN_WELCOME_RE.search(text) and prev_t is not None:
+            joined_now = present_now - present_prev
+            joined_prev = (present_prev - present_prev2) if prev_t2 is not None else set()
+            if not joined_now and not joined_prev:
+                _add_validation_flag(
+                    flags,
+                    "info",
+                    "join_welcome_without_joiner",
+                    t,
+                    "join-welcome cue but no character newly appears in turn_present",
                 )
 
     # Silent-presence runs (informational): present, but no line of their own.

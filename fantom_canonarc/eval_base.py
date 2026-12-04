@@ -49,7 +49,10 @@ import task.dataset_loader as loader
 from fantom_canonarc.compat import (
     _binary_prf,
     _fact_entities,
+    build_inference_audit_record,
     compute_token_stats,
+    make_qa_cache_key,
+    record_cache_key,
     write_progress_snapshot,
 )
 from fantom_canonarc.config import EVAL_DIR_PATH
@@ -89,11 +92,13 @@ class FantomEvalAgent():
 
         model_name_suffix = self.args.model.split("/")[-1]
         slice_suffix = format_sample_slice_suffix(max_sets, sample_fraction, sample_seed)
-        cache_slice_suffix = slice_suffix if is_stratified_subsampling(sample_fraction) else ""
         run_tag = getattr(self.args, "run_tag", None) or ""
         tag_suffix = f"_{run_tag}" if run_tag else ""
         self.output_filename_suffix = '_{}_input_{}{}{}_cot-{}.json'.format(self.args.conversation_input_type, model_name_suffix, tag_suffix, slice_suffix, self.args.use_cot)
-        self.cache_filename_suffix = '_{}_input_{}{}{}_cot-{}.json'.format(self.args.conversation_input_type, model_name_suffix, tag_suffix, cache_slice_suffix, self.args.use_cot)
+        # Cache filename is intentionally unified across --max-sets and --sample-fraction
+        # because records are keyed by stable (set_id, question_type, prompt_sha256):
+        # running 0.1 -> 0.2 -> 1.0 reuses every previously completed inference.
+        self.cache_filename_suffix = '_{}_input_{}{}_cot-{}.json'.format(self.args.conversation_input_type, model_name_suffix, tag_suffix, self.args.use_cot)
         self.sampling_metadata = None
         self.output_dir = getattr(self.args, "output_dir", None) or EVAL_DIR_PATH
         self.progress_file = getattr(self.args, "progress_file", None)
@@ -236,13 +241,19 @@ class FantomEvalAgent():
         """
         excluded_aware_character = False
         included_unaware_character = False
+        response_lower = (model_response or "").lower()
+
+        def _mentions_character(character):
+            pattern = r"(?<![a-z])" + re.escape(character.lower()) + r"(?![a-z])"
+            return re.search(pattern, response_lower) is not None
+
         for character in qa['correct_answer']:
-            if character.lower() not in model_response.lower():
+            if not _mentions_character(character):
                 excluded_aware_character = True
                 break
 
         for character in qa['wrong_answer']:
-            if character.lower() in model_response.lower():
+            if _mentions_character(character):
                 included_unaware_character = True
                 break
 
@@ -707,7 +718,7 @@ class FantomEvalAgent():
         print(">>>>> Evaluated model responses filename: {}".format(evaluated_responses_filename))
         print(">>>>> REPORT filename: {}".format(report_filename))
 
-    def set_beliefQA_multiple_choices(self, qa):
+    def set_beliefQA_multiple_choices(self, qa, answer_goes_last=None):
         if qa['question_type'].endswith(":inaccessible"):
             option_a = qa['wrong_answer']
             option_b = qa['correct_answer']
@@ -715,7 +726,8 @@ class FantomEvalAgent():
             option_a = qa['wrong_answer']
             option_b = qa['correct_answer']
 
-        answer_goes_last = random.choice([True, False])
+        if answer_goes_last is None:
+            answer_goes_last = random.choice([True, False])
         if answer_goes_last:
             choices = [option_a, option_b]
             answer = 1
@@ -774,6 +786,24 @@ class FantomEvalAgent():
             if _set['infoAccessibilityQA_list'] is not None:
                 total_num_q += 1
 
+        # Precompute deterministic MC choice flips & full-dataset global QA offsets
+        # across ALL rows so any subset (0.1, 0.2, ..., 1.0) gets bit-for-bit identical
+        # (a)/(b) choice orderings and prompts as a full run.
+        mc_rng = random.Random(RANDOM_SEED)
+        mc_flips = {}
+        global_qa_offsets = {}
+        running_global = 0
+        for _, _full_set in self.fantom_df.iterrows():
+            _sid = _full_set['set_id']
+            global_qa_offsets[_sid] = running_global
+            mc_flips[_sid] = [mc_rng.choice([True, False]) for _ in _full_set['beliefQAs']]
+            running_global += 1  # factQA
+            running_global += 2 * len(_full_set['beliefQAs'])  # belief + mc_belief
+            running_global += 1  # answerabilityQA_list
+            running_global += len(_full_set['answerabilityQAs_binary'])
+            running_global += 1  # infoAccessibilityQA_list
+            running_global += len(_full_set['infoAccessibilityQAs_binary'])
+
         inputs = []
         qas = []
         for idx, _set in self.fantom_df_to_run.iterrows():
@@ -783,6 +813,10 @@ class FantomEvalAgent():
                 context = _set['full_context'].strip()
             
             set_id = _set['set_id']
+            part_id = _set.get('part_id')
+            joining_speaker = _set.get('joining_speaker')
+            set_global_idx = global_qa_offsets[set_id]
+            set_mc_flips = mc_flips[set_id]
             fact_q = _set['factQA']['question']
             fact_a = _set['factQA']['correct_answer']
 
@@ -791,21 +825,27 @@ class FantomEvalAgent():
             input_text = "{}\n\nQuestion: {}\nAnswer:".format(context, fact_q)
             _set['factQA']['input_text'] = input_text
             _set['factQA']['set_id'] = set_id
+            _set['factQA']['global_index'] = set_global_idx
+            set_global_idx += 1
             qas.append(_set['factQA'])
             inputs.append(input_text)
 
-            for _belief_qa in _set['beliefQAs']:
+            for b_i, _belief_qa in enumerate(_set['beliefQAs']):
                 # Belief Questions
                 _belief_qa['context'] = context
                 input_text = "{}\n\nQuestion: {}\nAnswer:".format(context, _belief_qa['question'])
                 _belief_qa['input_text'] = input_text
                 _belief_qa['set_id'] = set_id
+                _belief_qa['global_index'] = set_global_idx
+                set_global_idx += 1
                 qas.append(_belief_qa)
                 inputs.append(input_text)
 
                 # Multiple Choice Belief Questions
                 _mc_belief_qa = {**_belief_qa}
-                choices_text, answer = self.set_beliefQA_multiple_choices(_mc_belief_qa)
+                choices_text, answer = self.set_beliefQA_multiple_choices(
+                    _mc_belief_qa, answer_goes_last=set_mc_flips[b_i]
+                )
                 mc_question = "{}\n{}\n\nChoose an answer from above:".format(_belief_qa['question'], choices_text.strip())
                 _mc_belief_qa['question'] = mc_question
                 _mc_belief_qa['question_type'] = _mc_belief_qa['question_type'] + ":multiple-choice"
@@ -814,6 +854,8 @@ class FantomEvalAgent():
                 _mc_belief_qa['correct_answer'] = answer
                 input_text = "{}\n\nQuestion: {}".format(context, mc_question)
                 _mc_belief_qa['input_text'] = input_text
+                _mc_belief_qa['global_index'] = set_global_idx
+                set_global_idx += 1
                 qas.append(_mc_belief_qa)
                 inputs.append(input_text)
 
@@ -823,6 +865,12 @@ class FantomEvalAgent():
             input_text = "{}\n\nTarget: {}\nQuestion: {}\nAnswer:".format(context, fact_q, _set['answerabilityQA_list']['question'])
             _set['answerabilityQA_list']['input_text'] = input_text
             _set['answerabilityQA_list']['set_id'] = set_id
+            if part_id is not None:
+                _set['answerabilityQA_list']['part_id'] = part_id
+            if joining_speaker is not None:
+                _set['answerabilityQA_list']['joining_speaker'] = joining_speaker
+            _set['answerabilityQA_list']['global_index'] = set_global_idx
+            set_global_idx += 1
             if self.args.conversation_input_type == "full" and len(_set['answerabilityQA_list']['wrong_answer']) > 0:
                 _set['answerabilityQA_list']['missed_info_accessibility'] = 'inaccessible'
             qas.append(_set['answerabilityQA_list'])
@@ -841,6 +889,8 @@ class FantomEvalAgent():
                 input_text = "{}\n\nTarget: {}\nQuestion: {} Answer yes or no.\nAnswer:".format(context, fact_q, _answerability_qa['question'])
                 _answerability_qa['input_text'] = input_text
                 _answerability_qa['set_id'] = set_id
+                _answerability_qa['global_index'] = set_global_idx
+                set_global_idx += 1
                 if self.args.conversation_input_type == "full":
                     _answerability_qa['missed_info_accessibility'] = missed_info_accessibility_for_full
                 qas.append(_answerability_qa)
@@ -853,6 +903,12 @@ class FantomEvalAgent():
             input_text = "{}\n\nInformation: {} {}\nQuestion: {}\nAnswer:".format(context, fact_q, fact_a, _set['infoAccessibilityQA_list']['question'])
             _set['infoAccessibilityQA_list']['input_text'] = input_text
             _set['infoAccessibilityQA_list']['set_id'] = set_id
+            if part_id is not None:
+                _set['infoAccessibilityQA_list']['part_id'] = part_id
+            if joining_speaker is not None:
+                _set['infoAccessibilityQA_list']['joining_speaker'] = joining_speaker
+            _set['infoAccessibilityQA_list']['global_index'] = set_global_idx
+            set_global_idx += 1
             if self.args.conversation_input_type == "full" and len(_set['infoAccessibilityQA_list']['wrong_answer']) > 0:
                 _set['infoAccessibilityQA_list']['missed_info_accessibility'] = 'inaccessible'
             qas.append(_set['infoAccessibilityQA_list'])
@@ -872,6 +928,8 @@ class FantomEvalAgent():
                 input_text = "{}\n\nInformation: {} {}\nQuestion: {} Answer yes or no.\nAnswer:".format(context, fact_q, fact_a, _info_accessibility_qa['question'])
                 _info_accessibility_qa['input_text'] = input_text
                 _info_accessibility_qa['set_id'] = set_id
+                _info_accessibility_qa['global_index'] = set_global_idx
+                set_global_idx += 1
                 if self.args.conversation_input_type == "full":
                     _info_accessibility_qa['missed_info_accessibility'] = missed_info_accessibility_for_full
                 qas.append(_info_accessibility_qa)
@@ -891,7 +949,8 @@ class FantomEvalAgent():
     def _load_completed_records(self):
         responses_filename = "model_responses" + self.cache_filename_suffix + "l" # jsonl
         model_responses_filename_path = os.path.join(self.output_dir, responses_filename)
-        completed = {}
+        completed_by_key = {}
+        completed_by_index = {}
         if os.path.exists(model_responses_filename_path):
             print("File {} exists. Reading cached responses from file...".format(model_responses_filename_path))
             with open(model_responses_filename_path, 'r', encoding='utf-8') as f:
@@ -901,13 +960,17 @@ class FantomEvalAgent():
                         continue
                     try:
                         rec = json.loads(line)
-                        completed[int(rec['index'])] = rec
+                        key = record_cache_key(rec)
+                        if key is not None:
+                            completed_by_key[key] = rec
+                        if 'index' in rec:
+                            completed_by_index[int(rec['index'])] = rec
                     except (json.JSONDecodeError, KeyError, ValueError):
                         print(f"[Cache] Skipping malformed line {line_no} in {model_responses_filename_path}")
-        return completed, model_responses_filename_path
+        return completed_by_key, completed_by_index, model_responses_filename_path
 
     def get_last_savepoint(self):
-        completed, model_responses_filename_path = self._load_completed_records()
+        _, completed, model_responses_filename_path = self._load_completed_records()
         if completed:
             last_idx = max(completed.keys())
             model_responses = [completed[i]['response'] for i in sorted(completed)]
@@ -918,10 +981,15 @@ class FantomEvalAgent():
 
     def run_batch_inference(self):
         os.makedirs(self.output_dir, exist_ok=True)
-        completed, response_filename_path = self._load_completed_records()
+        completed_by_key, _, response_filename_path = self._load_completed_records()
         total = len(self.inputs)
+        qa_keys = [
+            make_qa_cache_key(str(qa.get("set_id", "")), str(qa.get("question_type", "")), prompt)
+            for qa, prompt in zip(self.flattened_fantom, self.inputs)
+        ]
         # Group pending indices by (conversation, prompt prefix) for KV-cache reuse,
-        # while saving/resuming by original index so scoring order is unchanged.
+        # while saving/resuming by stable qa_key so 0.1 -> 0.2 -> 1.0 reuse every
+        # completed inference without re-running it.
         conv_order = {}
         for qa in self.flattened_fantom:
             ctx = qa.get("context", "")
@@ -931,20 +999,21 @@ class FantomEvalAgent():
             range(total),
             key=lambda idx: (conv_order[self.flattened_fantom[idx].get("context", "")], self.inputs[idx], idx),
         )
-        pending_indices = [idx for idx in ordered_indices if idx not in completed]
+        pending_indices = [idx for idx in ordered_indices if qa_keys[idx] not in completed_by_key]
+        cached_count = total - len(pending_indices)
         workers = max(1, int(getattr(self.args, "max_workers", None) or self.args.batch_size or 1))
         run_start = time.perf_counter()
         newly_done = 0
 
-        print(f"Generating responses... ({len(completed)}/{total} cached, {len(pending_indices)} remaining, workers={workers})")
+        print(f"Generating responses... ({cached_count}/{total} cached, {len(pending_indices)} remaining, workers={workers})")
         write_progress_snapshot(self.progress_file, {
             "mode": "raw",
             "phase": "qa",
             "model": self.args.model,
-            "completed": len(completed),
+            "completed": cached_count,
             "total": total,
             "remaining": len(pending_indices),
-            "pct": round(100.0 * len(completed) / max(1, total), 2),
+            "pct": round(100.0 * cached_count / max(1, total), 2),
             "elapsed_s": 0.0,
             "rate_qps": 0.0,
             "eta_s": None,
@@ -952,7 +1021,9 @@ class FantomEvalAgent():
         })
 
         def _run_one(idx):
-            prompt_text = self.inputs[idx]
+            base_prompt = self.inputs[idx]
+            prompt_text = base_prompt
+            cot_resp = None
             if self.args.use_cot:
                 cot_prompt = prompt_text.removesuffix("Answer:") + " Let's think step by step."
                 cot_resp = self.parse_response(self.model.interact(cot_prompt))
@@ -961,11 +1032,11 @@ class FantomEvalAgent():
                 detail = self.model.interact_detailed(prompt_text)
             else:
                 detail = {"content": self.model.interact(prompt_text)}
-            return idx, prompt_text, detail
+            return idx, base_prompt, prompt_text, cot_resp, detail
 
         if pending_indices:
             with open(response_filename_path, 'a', encoding='utf-8') as f, tqdm(
-                total=total, initial=len(completed), desc="Raw QA"
+                total=total, initial=cached_count, desc="Raw QA"
             ) as pbar:
                 with ThreadPoolExecutor(max_workers=workers) as pool:
                     pending_iter = iter(pending_indices)
@@ -978,27 +1049,23 @@ class FantomEvalAgent():
                     while in_flight:
                         done_set, in_flight = futures_wait(in_flight, return_when=FIRST_COMPLETED)
                         for fut in done_set:
-                            idx, prompt_text, detail = fut.result()
+                            idx, base_prompt, prompt_text, cot_resp, detail = fut.result()
                             raw_content = detail.get("content", "")
                             parsed = self.parse_response(raw_content)
                             qa = self.flattened_fantom[idx]
-                            record = {
-                                "index": idx,
-                                "set_id": qa.get("set_id"),
-                                "question_type": qa.get("question_type"),
-                                "input_prompt": prompt_text,
-                                "response": parsed,
-                                "raw_response": raw_content,
-                                "reasoning_content": detail.get("reasoning_content", ""),
-                                "finish_reason": detail.get("finish_reason"),
-                                "prompt_tokens": int(detail.get("prompt_tokens", 0) or 0),
-                                "completion_tokens": int(detail.get("completion_tokens", 0) or 0),
-                                "reasoning_tokens": int(detail.get("reasoning_tokens", 0) or 0),
-                                "total_tokens": int(detail.get("total_tokens", 0) or 0),
-                                "attempts": int(detail.get("attempts", 1) or 1),
-                                "latency_s": float(detail.get("latency_s", 0.0) or 0.0),
-                            }
-                            completed[idx] = record
+                            extra = {"cot_response": cot_resp} if cot_resp is not None else None
+                            record = build_inference_audit_record(
+                                idx=idx,
+                                qa=qa,
+                                base_prompt=base_prompt,
+                                sent_prompt=prompt_text,
+                                parsed_response=parsed,
+                                detail=detail,
+                                model_name=self.args.model,
+                                mode="raw",
+                                extra=extra,
+                            )
+                            completed_by_key[qa_keys[idx]] = record
                             json.dump(record, f)
                             f.write("\n")
                             newly_done += 1
@@ -1011,23 +1078,24 @@ class FantomEvalAgent():
                         f.flush()
                         elapsed = time.perf_counter() - run_start
                         rate = newly_done / elapsed if elapsed > 0 else 0.0
-                        remaining = total - len(completed)
+                        done_now = cached_count + newly_done
+                        remaining = total - done_now
                         eta = remaining / rate if rate > 0 else None
                         write_progress_snapshot(self.progress_file, {
                             "mode": "raw",
                             "phase": "qa",
                             "model": self.args.model,
-                            "completed": len(completed),
+                            "completed": done_now,
                             "total": total,
                             "remaining": remaining,
-                            "pct": round(100.0 * len(completed) / max(1, total), 2),
+                            "pct": round(100.0 * done_now / max(1, total), 2),
                             "elapsed_s": round(elapsed, 1),
                             "rate_qps": round(rate, 3),
                             "eta_s": round(eta, 1) if eta is not None else None,
                             "updated_at": datetime.now(timezone.utc).isoformat(),
                         })
 
-        self._completed_records = [completed[i] for i in range(total)]
+        self._completed_records = [completed_by_key[qa_keys[i]] for i in range(total)]
         return [rec["response"] for rec in self._completed_records]
 
     def run_inference(self):
@@ -1075,16 +1143,33 @@ class FantomEvalAgent():
 
     def get_responses_from_file(self, response_filename):
         setup = response_filename.removeprefix("model_responses").removesuffix(".jsonl")
-        assert setup == self.output_filename_suffix.removesuffix(".json"), "The response file name does not match the output file name"
+        valid_setups = {
+            self.output_filename_suffix.removesuffix(".json"),
+            self.cache_filename_suffix.removesuffix(".json"),
+        }
+        assert setup in valid_setups, "The response file name does not match the output or cache file name"
 
         response_file = os.path.join(self.output_dir, response_filename)
-        completed = {}
+        completed_by_key = {}
+        completed_by_index = {}
         with open(response_file, 'r', encoding='utf-8') as f:
             for line in f:
                 line = line.strip()
                 if not line:
                     continue
                 rec = json.loads(line)
-                completed[int(rec['index'])] = rec
-        self._completed_records = [completed[i] for i in sorted(completed)]
+                key = record_cache_key(rec)
+                if key is not None:
+                    completed_by_key[key] = rec
+                if 'index' in rec:
+                    completed_by_index[int(rec['index'])] = rec
+
+        qa_keys = [
+            make_qa_cache_key(str(qa.get("set_id", "")), str(qa.get("question_type", "")), prompt)
+            for qa, prompt in zip(self.flattened_fantom, self.inputs)
+        ]
+        if all(k in completed_by_key for k in qa_keys):
+            self._completed_records = [completed_by_key[k] for k in qa_keys]
+        else:
+            self._completed_records = [completed_by_index[i] for i in sorted(completed_by_index)]
         return [rec['response'] for rec in self._completed_records]

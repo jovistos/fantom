@@ -14,8 +14,6 @@ prompts.
 
 from __future__ import annotations
 
-import json
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +38,10 @@ from fantom_canonarc.presence import (
     PresenceSegmentCache,
     validate_presence_segments,
 )
+from fantom_canonarc.structured import (
+    PresenceExtraction,
+    generate_structured,
+)
 
 
 @dataclass
@@ -50,6 +52,106 @@ class IngestedConversation:
     name_to_id: dict[str, str]
     id_to_name: dict[str, str]
     turn_present: dict[int, list[str]]
+
+
+def _levenshtein_le_1(a: str, b: str) -> bool:
+    """Return True iff the Levenshtein edit distance between ``a`` and ``b`` is <= 1."""
+    if a == b:
+        return True
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 1:
+        return False
+    if la == lb:
+        return sum(x != y for x, y in zip(a, b)) <= 1
+    short, long = (a, b) if la < lb else (b, a)
+    for i, ch in enumerate(short):
+        if ch != long[i]:
+            return short[i:] == long[i + 1 :]
+    return True
+
+
+def _canonicalize_presence_name(
+    raw_name: str,
+    speakers: list[str],
+    canonical_by_lower: dict[str, str],
+) -> str:
+    """Resolve a raw presence name to a canonical character spelling.
+
+    Exact case-insensitive matches win first. Otherwise, if the name is not an
+    actual speaker and has a unique speaker at Levenshtein distance <= 1 with
+    the same initial letter, fold it into that canonical speaker spelling
+    (e.g. Makenzie -> Mackenzie, Scarlet -> Scarlett, Everevt -> Everett).
+    """
+    cleaned = raw_name.strip()
+    lower = cleaned.lower()
+    if lower in canonical_by_lower:
+        return canonical_by_lower[lower]
+    if len(lower) >= 2:
+        initial = lower[0]
+        matches = [
+            s
+            for s in speakers
+            if s and s[0].lower() == initial and _levenshtein_le_1(lower, s.lower())
+        ]
+        if len(matches) == 1:
+            canonical_by_lower[lower] = matches[0]
+            return matches[0]
+    canonical_by_lower[lower] = cleaned
+    return cleaned
+
+
+def _canonicalize_presence_segments(
+    raw_characters: list[Any],
+    raw_segments: list[dict[str, Any]],
+    turns: list[tuple[int, str, str]],
+    speakers: list[str],
+) -> tuple[list[str], dict[int, list[str]]]:
+    """Canonicalize extracted character names and build ``(all_chars, turn_present)``."""
+    # Build canonical character list (preserve case from speakers where possible;
+    # filter out collective non-character labels like "Everyone" unless actually a speaker;
+    # fold non-speaker typos within Levenshtein distance <= 1 and same initial letter).
+    speaker_lowers = {s.lower() for s in speakers}
+    canonical_by_lower: dict[str, str] = {s.lower(): s for s in speakers}
+    for c in raw_characters:
+        if isinstance(c, str) and c.strip():
+            cl = c.strip().lower()
+            if cl in NON_CHARACTER_LABELS and cl not in speaker_lowers:
+                continue
+            _canonicalize_presence_name(c, speakers, canonical_by_lower)
+
+    all_chars = list(dict.fromkeys(canonical_by_lower.values()))
+    turn_present: dict[int, list[str]] = {}
+
+    for seg in raw_segments:
+        start_t = max(1, int(seg.get("start_turn", 1)))
+        end_t = min(len(turns), int(seg.get("end_turn", len(turns))))
+        present_clean: list[str] = []
+        for p in seg.get("present", []):
+            if isinstance(p, str) and p.strip():
+                pl = p.strip().lower()
+                if pl in NON_CHARACTER_LABELS and pl not in speaker_lowers:
+                    continue
+                canon = _canonicalize_presence_name(p, speakers, canonical_by_lower)
+                if canon not in all_chars:
+                    all_chars.append(canon)
+                if canon not in present_clean:
+                    present_clean.append(canon)
+        for t in range(start_t, end_t + 1):
+            turn_present[t] = list(present_clean)
+
+    # Safety invariants: every turn has a presence list, and the speaker of turn t is always present at turn t
+    for t, spk, _ in turns:
+        present = turn_present.get(t)
+        if not present:
+            present = list(all_chars)
+        for s in split_speaker_label(spk):
+            if s not in present:
+                present.append(s)
+            if s not in all_chars:
+                all_chars.append(s)
+        turn_present[t] = present
+
+    return all_chars, turn_present
 
 
 def _extract_presence_segments_with_status(
@@ -85,104 +187,33 @@ Return ONLY valid JSON with this exact schema:
   ]
 }}"""
 
-    data = None
-    last_raw = ""
-    usage_meta = {
-        "llm_calls": 0,
-        "prompt_tokens": 0,
-        "completion_tokens": 0,
-        "reasoning_tokens": 0,
-        "total_tokens": 0,
-        "finish_reason": None,
-        "reasoning_content": "",
-        "latency_s": 0.0,
-    }
-    for attempt in range(3):
-        if hasattr(agent, "interact_detailed"):
-            detail = agent.interact_detailed(
-                prompt,
-                temperature=0,
-                max_tokens=4096,
-                response_format={"type": "json_object"},
-            )
-            raw = detail.get("content", "")
-            usage_meta["llm_calls"] += int(detail.get("attempts", 1) or 1)
-            usage_meta["prompt_tokens"] += int(detail.get("prompt_tokens", 0) or 0)
-            usage_meta["completion_tokens"] += int(detail.get("completion_tokens", 0) or 0)
-            usage_meta["reasoning_tokens"] += int(detail.get("reasoning_tokens", 0) or 0)
-            usage_meta["total_tokens"] += int(detail.get("total_tokens", 0) or 0)
-            usage_meta["finish_reason"] = detail.get("finish_reason")
-            usage_meta["reasoning_content"] = detail.get("reasoning_content", "")
-            usage_meta["latency_s"] = round(usage_meta["latency_s"] + float(detail.get("latency_s", 0.0) or 0.0), 3)
-        else:
-            raw = agent.interact(
-                prompt,
-                temperature=0,
-                max_tokens=4096,
-                response_format={"type": "json_object"},
-            )
-            usage_meta["llm_calls"] += 1
-        last_raw = raw
-        json_match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
-        if json_match:
-            try:
-                data = json.loads(json_match.group(0))
-                break
-            except json.JSONDecodeError:
-                pass
-    used_fallback = data is None
-    if data is None:
+    result = generate_structured(
+        agent,
+        prompt,
+        PresenceExtraction,
+        max_retries=3,
+        max_tokens=4096,
+        base_temperature=0.0,
+        validation_context={"max_turn": len(turns)},
+    )
+    usage_meta = result.usage
+    used_fallback = not result.ok
+    if result.parsed is not None:
+        raw_characters = result.parsed.characters
+        raw_segments = [seg.model_dump() for seg in result.parsed.segments]
+    else:
         print(
-            f"[CanonArc] WARNING: JSON parse failed after 3 attempts; falling back to all speakers present. Raw: {last_raw[:160]!r}"
+            f"[CanonArc] WARNING: Presence schema validation failed after "
+            f"{usage_meta.get('validation_attempts', 3)} attempts; "
+            f"falling back to all speakers present. "
+            f"Errors: {usage_meta.get('validation_errors', [])[-1:]!r} Raw: {result.raw_content[:160]!r}"
         )
-        data = {
-            "characters": list(speakers),
-            "segments": [{"start_turn": 1, "end_turn": len(turns), "present": list(speakers)}],
-        }
+        raw_characters = list(speakers)
+        raw_segments = [{"start_turn": 1, "end_turn": len(turns), "present": list(speakers)}]
 
-    # Build canonical character list (preserve case from speakers where possible;
-    # filter out collective non-character labels like "Everyone" unless actually a speaker).
-    speaker_lowers = {s.lower() for s in speakers}
-    canonical_by_lower: dict[str, str] = {s.lower(): s for s in speakers}
-    for c in data.get("characters", []):
-        if isinstance(c, str) and c.strip():
-            cl = c.strip().lower()
-            if cl in NON_CHARACTER_LABELS and cl not in speaker_lowers:
-                continue
-            canonical_by_lower.setdefault(cl, c.strip())
-
-    all_chars = list(canonical_by_lower.values())
-    turn_present: dict[int, list[str]] = {}
-
-    for seg in data.get("segments", []):
-        start_t = max(1, int(seg.get("start_turn", 1)))
-        end_t = min(len(turns), int(seg.get("end_turn", len(turns))))
-        present_clean: list[str] = []
-        for p in seg.get("present", []):
-            if isinstance(p, str) and p.strip():
-                pl = p.strip().lower()
-                if pl in NON_CHARACTER_LABELS and pl not in speaker_lowers:
-                    continue
-                canon = canonical_by_lower.get(pl, p.strip())
-                canonical_by_lower.setdefault(canon.lower(), canon)
-                if canon not in all_chars:
-                    all_chars.append(canon)
-                if canon not in present_clean:
-                    present_clean.append(canon)
-        for t in range(start_t, end_t + 1):
-            turn_present[t] = list(present_clean)
-
-    # Safety invariants: every turn has a presence list, and the speaker of turn t is always present at turn t
-    for t, spk, _ in turns:
-        present = turn_present.get(t)
-        if not present:
-            present = list(all_chars)
-        for s in split_speaker_label(spk):
-            if s not in present:
-                present.append(s)
-            if s not in all_chars:
-                all_chars.append(s)
-        turn_present[t] = present
+    all_chars, turn_present = _canonicalize_presence_segments(
+        raw_characters, raw_segments, turns, speakers
+    )
 
     return all_chars, turn_present, used_fallback, usage_meta
 

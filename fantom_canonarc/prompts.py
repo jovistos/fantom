@@ -27,7 +27,11 @@ def _canon_name(raw_name: str, char_by_lower: dict[str, str]) -> str:
     return char_by_lower.get(cleaned.lower(), cleaned)
 
 
-def extract_pov_chain_from_question(question: str, characters: list[str]) -> list[str]:
+def extract_pov_chain_from_question(
+    question: str,
+    characters: list[str],
+    tom_type: str | None = None,
+) -> list[str]:
     """Extract ordered character POV chain from a FANToM 1st- or 2nd-order belief question."""
     q_line = question.strip().splitlines()[0].strip().strip('"').strip("'")
     char_by_lower = {c.lower(): c for c in characters}
@@ -46,24 +50,43 @@ def extract_pov_chain_from_question(question: str, characters: list[str]) -> lis
     else:
         rest = q_line
 
-    # 2. Inner (2nd-order) observer:
-    #    (a) "... <B> thinks/believes/knows/understands/assumes/perceives ..."
-    #    (b) "... <B>'s belief(s)/thought(s)/understanding/knowledge/perception(s)/perspective(s) ..."
+    is_first_order = bool(tom_type and tom_type.startswith("first-order"))
+    is_second_order = bool(tom_type and tom_type.startswith("second-order"))
+
+    # 2. Inner (2nd-order) observer (skipped for known first-order questions):
+    #    (a) "... <B> thinks/thought/believes/knows/understands/assumes/perceives/views/..."
+    #    (b) "... <B>'s belief(s)/thought(s)/views/opinion(s)/interpretation/favorite .../..."
+    #    (c) For known second-order questions, fallback to any known character possessive "<B>'s"
     #        (excluding coordinated phrases like "Alice and Bob's thoughts")
-    m2_verb = re.search(
-        rf"(?<!\band\s)\b({NAME_TOKEN_RE})\s+(?:thinks?|believes?|knows?|understands?|assumes?|perceives?)\b",
-        rest,
-    )
-    m2_poss = re.search(
-        rf"(?<!\band\s)\b({NAME_TOKEN_RE})(?:'s|’s)\s+"
-        r"(?:beliefs?|thoughts?|understanding|knowledge|perceptions?|perspectives?|assumptions?)\b",
-        rest,
-    )
-    candidates = [m for m in (m2_verb, m2_poss) if m is not None]
-    if candidates:
-        m2 = min(candidates, key=lambda m: m.start())
-        inner_name = _canon_name(m2.group(1), char_by_lower)
-        if not chain or chain[-1].lower() != inner_name.lower():
+    if not is_first_order:
+        outer_lower = chain[0].lower() if chain else None
+        verb_re = (
+            rf"(?<!\band\s)\b({NAME_TOKEN_RE})\s+"
+            r"(?:(?:also|might(?:\s+not)?|may(?:\s+not)?|has|had)\s+)?"
+            r"(?:thinks?|thought|believes?|believed|knows?|knew|understands?|understood|"
+            r"misunderstands?|misunderstood|assumes?|assumed|perceives?|perceived|views?|viewed|learned)\b"
+        )
+        poss_re = (
+            rf"(?<!\band\s)\b({NAME_TOKEN_RE})(?:'s|’s)\s+"
+            r"(?:(?:prior|main)\s+)?"
+            r"(?:beliefs?|thoughts?|understanding|knowledge|perceptions?|perspectives?|"
+            r"assumptions?|views?|opinions?|interpretations?|impressions?|favorite|points?)\b"
+        )
+        candidates: list[tuple[int, str]] = []
+        for pat in (verb_re, poss_re):
+            for m in re.finditer(pat, rest):
+                inner_name = _canon_name(m.group(1), char_by_lower)
+                if outer_lower is None or inner_name.lower() != outer_lower:
+                    candidates.append((m.start(), inner_name))
+        if not candidates and is_second_order and characters:
+            for name in characters:
+                if outer_lower is not None and name.lower() == outer_lower:
+                    continue
+                m = re.search(rf"(?<!\band\s)\b({re.escape(name)})(?:'s|’s)\b", rest)
+                if m:
+                    candidates.append((m.start(), name))
+        if candidates:
+            _, inner_name = min(candidates, key=lambda item: item[0])
             chain.append(inner_name)
 
     # Fallback: scan known characters if regex did not match the outer observer
@@ -77,7 +100,7 @@ def extract_pov_chain_from_question(question: str, characters: list[str]) -> lis
         if found:
             chain.append(found[0][1])
 
-    return chain[:2]
+    return chain[:1] if is_first_order else chain[:2]
 
 
 def extract_target_character_from_binary_question(question: str, characters: list[str]) -> str | None:
@@ -176,7 +199,9 @@ def build_canonarc_prompt(
     # 2. First- and second-order belief questions: strict POV-chain projection with
     #    non-leaking epistemic gap markers and co-witness / common-knowledge metadata.
     if qtype.startswith("tom:belief"):
-        pov_names = extract_pov_chain_from_question(qa["question"], ingested.characters)
+        pov_names = extract_pov_chain_from_question(
+            qa["question"], ingested.characters, tom_type=qa.get("tom_type")
+        )
         # Map every extracted name (even off-screen non-speakers) to an entity ID so
         # closed-world CanonArc returns 0 turns for characters who were never present.
         pov_ids = [ingested.name_to_id.get(n, _char_id(n)) for n in pov_names]
@@ -230,12 +255,14 @@ def build_canonarc_prompt(
                     f"(any turns while absent have been removed and marked as unobserved gaps).\n"
                     f"{co_presence_note}"
                     f"Base your answer on what was discussed in the turns shown below:\n"
-                    f"- If the specific relevant information asked about was stated or discussed in the turns shown below, "
-                    f"choose the answer reflecting that information (characters who were co-present "
+                    f"- If the specific relevant information asked about was stated, discussed, or recapped/reported "
+                    f"in the turns shown below, choose the answer reflecting that information — a later recap or "
+                    f"report in the visible turns counts as awareness even if there was an earlier unobserved gap, "
+                    f"as long as it states the specific asked-about detail (and characters who were co-present "
                     f"know what was said in front of them even if they did not explicitly restate each other's beliefs).\n"
                     f"- Choose the 'unaware / does not know / no information' option if the specific relevant "
-                    f"information is absent from the turns shown below (for example, if it occurred during an "
-                    f"unobserved gap, even if the general topic is briefly mentioned).\n\n"
+                    f"information is absent from the turns shown below — a bare topic reference or partial detail "
+                    f"that does not state the specific asked-about fact does NOT count as awareness.\n\n"
                     f"{filtered_transcript}"
                 )
             else:
@@ -244,12 +271,15 @@ def build_canonarc_prompt(
                     f"(any turns while absent have been removed and marked as unobserved gaps).\n"
                     f"{co_presence_note}"
                     f"Base your answer on the turns shown below, in one concise sentence:\n"
-                    f"- If the specific relevant information asked about was stated or discussed in the turns shown below, "
-                    f"directly answer the question with that information (characters who were co-present "
+                    f"- If the specific relevant information asked about was stated, discussed, or recapped/reported "
+                    f"in the turns shown below, directly answer the question with that information — a later recap or "
+                    f"report in the visible turns counts as awareness even if there was an earlier unobserved gap, "
+                    f"as long as it states the specific asked-about detail (and characters who were co-present "
                     f"know what was said in front of them even if they did not explicitly restate each other's beliefs).\n"
                     f"- If the specific relevant information is absent from the turns shown below "
-                    f"(for example, if it occurred during an unobserved gap, even if the general topic is briefly mentioned), "
-                    f"state that {pov_names[0]} does not know or is unaware of it.\n\n"
+                    f"(for example, if it occurred during an unobserved gap), state that {pov_names[0]} does not know "
+                    f"or is unaware of it — a bare topic reference or partial detail that does not state the specific "
+                    f"asked-about fact does NOT count as awareness.\n\n"
                     f"{filtered_transcript}"
                 )
         else:
@@ -402,10 +432,11 @@ def build_canonarc_prompt(
     if qtype.startswith("tom:answerability"):
         return (
             "Below is a numbered conversation transcript.\n"
-            "Identify ONLY the specific turn number(s) that directly state the concrete answer to the Target question.\n"
-            "- Include a later turn ONLY if it independently restates the COMPLETE concrete answer on its own.\n"
-            "- Do NOT include turns that only mention the general topic, refer back to an earlier discussion, "
-            "or mention only a partial detail/fragment without the full concrete answer.\n"
+            "Return the minimal set of turn number(s) that together state the concrete answer to the Target question; "
+            "if no single turn states all details, include each turn that contributes a required part.\n"
+            "- Include a later turn ONLY if it independently restates the concrete answer (or a required part of it).\n"
+            "- Do NOT include turns that only mention the general topic or refer back to an earlier discussion "
+            "without stating a concrete detail of the answer.\n"
             "Output ONLY the turn number(s) separated by commas (for example: 3 or 4, 5). "
             "Do not include any other text.\n\n"
             f"{numbered_transcript}\n\n"
@@ -416,10 +447,11 @@ def build_canonarc_prompt(
     # tom:info_accessibility:list
     return (
         "Below is a numbered conversation transcript.\n"
-        "Identify ONLY the specific turn number(s) that directly state the concrete Information below.\n"
-        "- Include a later turn ONLY if it independently restates ALL of these concrete details on its own.\n"
-        "- Do NOT include turns that only mention the general topic, refer back to an earlier discussion, "
-        "or mention only a partial detail/fragment without stating the full concrete Information.\n"
+        "Return the minimal set of turn number(s) that together state the concrete Information below; "
+        "if no single turn states all details, include each turn that contributes a required part.\n"
+        "- Include a later turn ONLY if it independently restates the concrete Information (or a required part of it).\n"
+        "- Do NOT include turns that only mention the general topic or refer back to an earlier discussion "
+        "without stating a concrete detail of the Information.\n"
         "Output ONLY the turn number(s) separated by commas (for example: 3 or 4, 5). "
         "Do not include any other text.\n\n"
         f"{numbered_transcript}\n\n"

@@ -98,7 +98,8 @@ python eval_fantom_raw.py --model deepseek-flash
 python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --reasoning-effort low --batch-size 10 --max-workers 10
 
-# Representative 20% stratified subsample (deterministic, isolated cache & reports)
+# Representative 20% stratified subsample (nested & progressive: running 0.1
+# then 0.2 reuses 100% of cached 0.1 inferences and runs only the new 0.1)
 python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --reasoning-effort low --sample-fraction 0.2 --sample-seed 99
 
