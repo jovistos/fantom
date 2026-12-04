@@ -8,12 +8,13 @@ token distributions and resumable progress files.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 from collections import defaultdict
 from collections.abc import Iterable
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -214,3 +215,100 @@ def build_progress_payload(
         "eta_s": round(eta_s, 1) if eta_s is not None else None,
         "updated_at": datetime.now(UTC).isoformat(),
     }
+
+
+def sha256_text(text: str) -> str:
+    """Return the hex SHA-256 digest of ``text``."""
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()
+
+
+def make_qa_cache_key(set_id: str, question_type: str, base_prompt: str) -> str:
+    """Return a stable, fraction-independent cache key for one QA inference."""
+    return f"{set_id}|{question_type}|{sha256_text(base_prompt)}"
+
+
+def record_cache_key(rec: dict[str, Any]) -> str | None:
+    """Extract or derive the stable cache key from a JSONL cache record.
+
+    Supports both newly written records (which carry ``qa_key``) and legacy
+    JSONL cache records (which carry ``set_id``, ``question_type``, and
+    ``input_prompt``).
+    """
+    explicit = rec.get("qa_key")
+    if explicit:
+        return str(explicit)
+    set_id = rec.get("set_id")
+    qtype = rec.get("question_type")
+    if set_id is None or qtype is None:
+        return None
+    prompt_hash = rec.get("base_prompt_sha256")
+    if not prompt_hash:
+        prompt_text = rec.get("input_prompt")
+        if prompt_text is None:
+            return None
+        prompt_hash = sha256_text(str(prompt_text))
+    return f"{set_id}|{qtype}|{prompt_hash}"
+
+
+def build_inference_audit_record(
+    *,
+    idx: int,
+    qa: dict[str, Any],
+    base_prompt: str,
+    sent_prompt: str,
+    parsed_response: str,
+    detail: dict[str, Any],
+    model_name: str,
+    mode: str,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble a rich, self-contained JSONL cache record for auditing and reuse."""
+    set_id = str(qa.get("set_id", ""))
+    qtype = str(qa.get("question_type", ""))
+    base_prompt_hash = sha256_text(base_prompt)
+    parts = set_id.split("-")
+    conv_id = parts[0] if parts and parts[0] else None
+    part_id = "-".join(parts[:2]) if len(parts) >= 2 else None
+
+    record: dict[str, Any] = {
+        "index": idx,
+        "global_index": qa.get("global_index"),
+        "qa_key": f"{set_id}|{qtype}|{base_prompt_hash}",
+        "base_prompt_sha256": base_prompt_hash,
+        "context_sha256": sha256_text(str(qa.get("context", ""))),
+        "mode": mode,
+        "model": model_name,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "set_id": set_id,
+        "part_id": part_id,
+        "conv_id": conv_id,
+        "question_type": qtype,
+        "question": qa.get("question"),
+        "missed_info_accessibility": qa.get("missed_info_accessibility"),
+        "tom_type": qa.get("tom_type"),
+        "correct_answer": qa.get("correct_answer"),
+        "wrong_answer": qa.get("wrong_answer"),
+        "choices_list": qa.get("choices_list"),
+        "input_prompt": sent_prompt,
+        "response": parsed_response,
+        "raw_response": detail.get("content", ""),
+        "reasoning_content": detail.get("reasoning_content", ""),
+        "finish_reason": detail.get("finish_reason"),
+        "prompt_tokens": int(detail.get("prompt_tokens", 0) or 0),
+        "completion_tokens": int(detail.get("completion_tokens", 0) or 0),
+        "reasoning_tokens": int(detail.get("reasoning_tokens", 0) or 0),
+        "cached_prompt_tokens": detail.get("cached_prompt_tokens"),
+        "total_tokens": int(detail.get("total_tokens", 0) or 0),
+        "attempts": int(detail.get("attempts", 1) or 1),
+        "latency_s": float(detail.get("latency_s", 0.0) or 0.0),
+        "response_model": detail.get("response_model"),
+        "completion_id": detail.get("completion_id"),
+        "system_fingerprint": detail.get("system_fingerprint"),
+        "request_temperature": detail.get("request_temperature"),
+        "request_max_tokens": detail.get("request_max_tokens"),
+        "request_reasoning_effort": detail.get("request_reasoning_effort"),
+        "retry_errors": detail.get("retry_errors") or [],
+    }
+    if extra:
+        record.update(extra)
+    return record

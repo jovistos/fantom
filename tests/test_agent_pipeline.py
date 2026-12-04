@@ -109,3 +109,44 @@ def test_canonarc_inference_and_resume(tmp_path, monkeypatch):
     records = [json.loads(line) for line in response_file.read_text().splitlines() if line]
     assert len(records) == len(responses)
     assert all("question_type" in rec and "response" in rec for rec in records)
+
+
+def test_canonarc_cohort_dual_reporting(tmp_path, monkeypatch):
+    import numpy as np
+
+    class _FakeEmbedder:
+        def encode(self, texts, **kwargs):
+            return np.ones((len(texts), 4), dtype=np.float32)
+
+    fake = _FakeModel()
+    monkeypatch.setattr(eval_base, "load_model", lambda *a, **k: fake)
+    args = _args(tmp_path)
+    args.canonarc_list_mode = "cohort"
+
+    agent = CanonArcFantomEvalAgent(args)
+    monkeypatch.setattr(agent, "_get_embedder", lambda: _FakeEmbedder())
+
+    # Flattened list QAs carry part_id and joining_speaker metadata for diagnostics.
+    list_qas = [qa for qa in agent.flattened_fantom if qa["question_type"].endswith(":list")]
+    assert list_qas
+    assert all("part_id" in qa and "joining_speaker" in qa for qa in list_qas)
+
+    agent.run()
+
+    response_file = next((tmp_path / "canonarc").glob("model_responses_*_list-cohort*.jsonl"))
+    records = [json.loads(line) for line in response_file.read_text().splitlines() if line]
+    list_records = [rec for rec in records if rec["question_type"].endswith(":list")]
+    assert list_records
+    for rec in list_records:
+        assert rec["cohort_list_mode"] == "cohort"
+        assert "raw_turn_response" in rec
+        assert "model_answer_resolved_response" in rec
+        assert "cohort_resolved_response" in rec
+        assert rec["response"] == rec["model_answer_resolved_response"]
+
+    report_file = next((tmp_path / "canonarc").glob("REPORT_*_list-cohort*.json"))
+    report = json.loads(report_file.read_text())
+    assert report["primary_metric_mode"] == "model_answer"
+    assert report["diagnostic_list_mode"] == "cohort"
+    assert isinstance(report["diagnostic_cohort_report"], dict)
+    assert "inaccessible:answerability:list" in report["diagnostic_cohort_report"]

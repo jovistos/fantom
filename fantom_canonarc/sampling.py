@@ -1,4 +1,4 @@
-"""Deterministic, stratified subsampling for the FANToM benchmark dataset.
+"""Deterministic, nested stratified subsampling for the FANToM benchmark dataset.
 
 Why stratify instead of ``--max-sets`` (``df.head(N)``)?
 -------------------------------------------------------
@@ -7,32 +7,36 @@ skewed relative to the full 870-set benchmark (e.g. ``head(100)`` has 16%
 all-accessible control sets vs. 26% overall, and 34% second-order inaccessible
 sets vs. 23% overall).
 
-Stratifying jointly by:
+Why nested / progressive ordering?
+----------------------------------
+Rather than drawing an independent sample for each ``--sample-fraction``, this
+module constructs a single deterministic **stratified priority ordering** of
+the entire dataset (for a given ``seed``, ``conversation_input_type``, and
+``aggregation_target``) and takes its leading ``round(N * fraction)`` units:
 
-1. **Accessibility regime** (``all_acc``, ``all_inacc``, ``mixed``) — aware of
-   ``conversation_input_type`` (``short`` vs. ``full``), so both the main
-   inaccessible benchmark and the accessible control task keep their true
-   proportions.
-2. **ToM belief-order structure** (``1st_only``, ``2nd_acc``, ``2nd_inacc``) —
-   preserving the balance of first-order, second-order accessible, and
-   second-order cyclic/acyclic belief questions.
-3. **Active character count** (``n_chars``) — preserving list/binary question
-   difficulty.
-4. **Within-stratum context-length & conversation spread** — sorting each
-   stratum by turn count and picking one item per equal-size quantile bin
-   (preferring distinct ``conv_id`` values) so transcript lengths and
-   conversations are evenly represented.
+1. **Nested prefixes**: for any ``0 < f1 < f2 <= 1.0`` with the same seed,
+   ``sample(f1)`` is a strict subset of ``sample(f2)``. Running ``0.1`` and
+   then ``0.2`` reuses 100% of the cached ``0.1`` inferences and evaluates only
+   the newly added ``0.1``.
+2. **Exact proportionality at every prefix**: strata defined jointly by
+   ``(acc_cat, tom_cat, n_chars)`` are interleaved by maximum quota deficit
+   (``t * w_k - c_k``), keeping every stratum within ±1 unit of its exact
+   proportion at every fraction.
+3. **Length & conversation spread at every prefix**: within each stratum, items
+   are ordered by dyadic midpoint bisection over transcript turn count (while
+   preferring distinct ``conv_id`` values), so every prefix spans short and
+   long transcripts across diverse conversations.
 
 When ``aggregation_target`` is ``"part"`` or ``"conversation"``, whole
-``part_id`` or ``conv_id`` groups are sampled intact so group-level ``ALL``
-scores are never computed over partial groups.
+``part_id`` or ``conv_id`` groups are ordered and sampled intact so group-level
+``ALL`` scores are never computed over partial groups.
 """
 
 from __future__ import annotations
 
 import math
 import random
-from collections import Counter
+from collections import Counter, deque
 from typing import Any
 
 import pandas as pd
@@ -118,64 +122,90 @@ def _set_stratum_key(
     return (acc_cat, tom_cat, n_chars)
 
 
-def _largest_remainder_allocation(
-    strata_sizes: dict[Any, int],
-    target_n: int,
-    rng: random.Random,
-) -> dict[Any, int]:
-    """Allocate ``target_n`` slots proportionally across strata (Hamilton method)."""
-    total = sum(strata_sizes.values())
-    if total == 0 or target_n <= 0:
-        return {k: 0 for k in strata_sizes}
-    if target_n >= total:
-        return dict(strata_sizes)
-
-    exact = {k: target_n * size / total for k, size in strata_sizes.items()}
-    alloc = {k: min(strata_sizes[k], math.floor(q)) for k, q in exact.items()}
-    remainder_slots = target_n - sum(alloc.values())
-
-    if remainder_slots > 0:
-        candidates = [k for k in sorted(strata_sizes.keys()) if alloc[k] < strata_sizes[k]]
-        rng.shuffle(candidates)
-        candidates.sort(key=lambda k: exact[k] - alloc[k], reverse=True)
-        for k in candidates[:remainder_slots]:
-            alloc[k] += 1
-
-    return alloc
-
-
-def _pick_length_and_conv_spread(
+def _dyadic_length_order(
     items: list[tuple[Any, Any, int]],
-    n_pick: int,
     rng: random.Random,
-    used_convs: set[Any],
-) -> list[Any]:
-    """Pick ``n_pick`` items spread across length quantiles and distinct conversations.
+) -> list[tuple[Any, Any, int]]:
+    """Order ``items`` = ``[(unit_id, conv_id, turn_count), ...]`` by recursive midpoint bisection.
 
-    Each element in ``items`` is ``(unit_id, conv_id, turn_count)``.
+    Every prefix of the returned list evenly covers the transcript-length
+    distribution of the stratum while breaking ties randomly via ``rng``.
     """
-    if n_pick <= 0:
-        return []
-    if n_pick >= len(items):
-        chosen = [item[0] for item in items]
-        used_convs.update(item[1] for item in items)
-        return chosen
+    if len(items) <= 1:
+        return list(items)
 
     ordered = list(items)
     rng.shuffle(ordered)
     ordered.sort(key=lambda x: x[2])
 
-    picked: list[Any] = []
-    n_items = len(ordered)
-    for b in range(n_pick):
-        lo = int(b * n_items / n_pick)
-        hi = max(lo + 1, int((b + 1) * n_items / n_pick))
-        bucket = ordered[lo:hi]
-        fresh = [item for item in bucket if item[1] not in used_convs]
-        choice = rng.choice(fresh if fresh else bucket)
-        picked.append(choice[0])
-        used_convs.add(choice[1])
-    return picked
+    result: list[tuple[Any, Any, int]] = []
+    queue: deque[tuple[int, int]] = deque([(0, len(ordered))])
+    while queue:
+        lo, hi = queue.popleft()
+        if lo >= hi:
+            continue
+        mid = (lo + hi) // 2
+        result.append(ordered[mid])
+        left = (lo, mid)
+        right = (mid + 1, hi)
+        if rng.random() < 0.5:
+            queue.append(left)
+            queue.append(right)
+        else:
+            queue.append(right)
+            queue.append(left)
+    return result
+
+
+def _nested_stratified_order(
+    strata: dict[Any, list[tuple[Any, Any, int]]],
+    rng: random.Random,
+) -> list[tuple[Any, Any]]:
+    """Interleave all strata into a single nested priority ordering ``[(unit_id, stratum_key), ...]``.
+
+    Uses maximum quota-deficit scheduling (``t * w_k - c_k``) so that EVERY
+    prefix of length ``t`` maintains proportional representation across strata
+    within ±1 unit. When selecting the next item from a stratum, prefers an
+    upcoming item from an unseen ``conv_id`` (within a small lookahead window)
+    to maximize conversation diversity in small prefixes.
+    """
+    total = sum(len(v) for v in strata.values())
+    if total == 0:
+        return []
+
+    queues: dict[Any, list[tuple[Any, Any, int]]] = {
+        k: _dyadic_length_order(strata[k], rng) for k in sorted(strata.keys())
+    }
+    weights = {k: len(strata[k]) / total for k in queues}
+    counts = {k: 0 for k in queues}
+    # Deterministic tie-break priority per stratum (varies with seed).
+    tie_order = list(queues.keys())
+    rng.shuffle(tie_order)
+    tie_rank = {k: i for i, k in enumerate(tie_order)}
+
+    ordered_units: list[tuple[Any, Any]] = []
+    used_convs: set[Any] = set()
+
+    for step in range(1, total + 1):
+        best_key = max(
+            (k for k, q in queues.items() if q),
+            key=lambda k: (round(step * weights[k] - counts[k], 12), -tie_rank[k]),
+        )
+        q = queues[best_key]
+        # Prefer an item from a conversation not yet seen within a small
+        # lookahead window so we keep length spread AND conversation diversity.
+        lookahead = min(len(q), 4)
+        pick_idx = 0
+        for i in range(lookahead):
+            if q[i][1] not in used_convs:
+                pick_idx = i
+                break
+        unit_id, conv_id, _turns = q.pop(pick_idx)
+        used_convs.add(conv_id)
+        counts[best_key] += 1
+        ordered_units.append((unit_id, best_key))
+
+    return ordered_units
 
 
 def stratified_sample_fantom(
@@ -186,7 +216,7 @@ def stratified_sample_fantom(
     conversation_input_type: str = "short",
     aggregation_target: str = "set",
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Return a deterministic, stratified subsample of ``df`` and a metadata summary.
+    """Return a deterministic, nested stratified subsample of ``df`` and a metadata summary.
 
     Parameters
     ----------
@@ -194,7 +224,8 @@ def stratified_sample_fantom(
         The loaded FANToM dataframe (one row per question set).
     fraction:
         Fraction of the dataset to keep, in ``(0, 1]``. ``1.0`` returns ``df``
-        unmodified.
+        unmodified. For fixed ``(seed, conversation_input_type, aggregation_target)``,
+        any smaller fraction is a strict subset of any larger fraction.
     seed:
         Random seed for deterministic sampling.
     conversation_input_type:
@@ -211,6 +242,7 @@ def stratified_sample_fantom(
     if total_sets == 0 or not is_stratified_subsampling(fraction):
         return df, {
             "method": "full",
+            "nested": True,
             "fraction": float(fraction),
             "seed": int(seed),
             "unit": aggregation_target,
@@ -233,23 +265,15 @@ def stratified_sample_fantom(
             strata.setdefault(key, []).append((idx, conv_id, turns))
 
         target_n = max(1, min(total_sets, round(total_sets * float(fraction))))
-        alloc = _largest_remainder_allocation(
-            {k: len(v) for k, v in strata.items()},
-            target_n,
-            rng,
-        )
+        priority_order = _nested_stratified_order(strata, rng)
+        prefix = priority_order[:target_n]
 
-        selected_indices: list[Any] = []
-        used_convs: set[Any] = set()
-        for key in sorted(strata.keys()):
-            selected_indices.extend(
-                _pick_length_and_conv_spread(strata[key], alloc[key], rng, used_convs)
-            )
-
-        selected_set = set(selected_indices)
+        selected_set = {unit_id for unit_id, _ in prefix}
+        selected_counts = Counter(stratum_key for _, stratum_key in prefix)
         sampled_df = df.loc[[idx for idx in df.index if idx in selected_set]]
         meta = {
             "method": "stratified",
+            "nested": True,
             "fraction": float(fraction),
             "seed": int(seed),
             "unit": "set",
@@ -259,13 +283,13 @@ def stratified_sample_fantom(
             "total_units": total_sets,
             "num_strata": len(strata),
             "strata_counts": {
-                f"{k[0]}|{k[1]}|c{k[2]}": {"selected": alloc[k], "total": len(strata[k])}
+                f"{k[0]}|{k[1]}|c{k[2]}": {"selected": int(selected_counts.get(k, 0)), "total": len(strata[k])}
                 for k in sorted(strata.keys())
             },
         }
         return sampled_df, meta
 
-    # Group-level stratified sampling for "part" or "conversation" aggregation.
+    # Group-level nested stratified sampling for "part" or "conversation" aggregation.
     if aggregation_target == "part":
         group_ids = (
             df["part_id"]
@@ -295,28 +319,16 @@ def stratified_sample_fantom(
 
     total_units = len(unique_groups)
     target_units = max(1, min(total_units, round(total_units * float(fraction))))
-    alloc = _largest_remainder_allocation(
-        {k: len(v) for k, v in group_strata.items()},
-        target_units,
-        rng,
-    )
+    priority_order = _nested_stratified_order(group_strata, rng)
+    prefix = priority_order[:target_units]
 
-    selected_groups: list[Any] = []
-    used_groups: set[Any] = set()
-    for key in sorted(group_strata.keys()):
-        selected_groups.extend(
-            _pick_length_and_conv_spread(group_strata[key], alloc[key], rng, used_groups)
-        )
-
-    selected_group_set = set(selected_groups)
+    selected_group_set = {gid for gid, _ in prefix}
+    selected_counts = Counter(stratum_key for _, stratum_key in prefix)
     sampled_df = df.loc[group_ids.isin(selected_group_set)]
-    stratum_summary = Counter()
-    for key, items in group_strata.items():
-        label = f"acc={int(key[0])}|2nd_inacc={int(key[1])}|{key[2]}"
-        stratum_summary[label] = {"selected": alloc[key], "total": len(items)}
 
     meta = {
         "method": "stratified",
+        "nested": True,
         "fraction": float(fraction),
         "seed": int(seed),
         "unit": aggregation_target,
@@ -325,6 +337,12 @@ def stratified_sample_fantom(
         "selected_units": len(selected_group_set),
         "total_units": total_units,
         "num_strata": len(group_strata),
-        "strata_counts": dict(sorted(stratum_summary.items())),
+        "strata_counts": {
+            f"acc={int(k[0])}|2nd_inacc={int(k[1])}|{k[2]}": {
+                "selected": int(selected_counts.get(k, 0)),
+                "total": len(group_strata[k]),
+            }
+            for k in sorted(group_strata.keys())
+        },
     }
     return sampled_df, meta
