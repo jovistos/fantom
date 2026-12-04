@@ -209,10 +209,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--canonarc-list-mode",
+        "--list-mode",
+        dest="canonarc_list_mode",
         type=str,
         default="turn",
-        choices=["turn", "span"],
-        help="CanonArc list prompt target (default: turn).",
+        choices=["turn", "span", "cohort", "cohort-oracle"],
+        help=(
+            "CanonArc list prompt/resolution mode (default: turn). 'cohort' and 'cohort-oracle' "
+            "are opt-in diagnostic modes reporting model-answer and cohort-resolved scores side-by-side."
+        ),
     )
     parser.add_argument("--status", action="store_true", default=False, help="Print current progress and exit")
     return parser

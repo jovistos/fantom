@@ -131,12 +131,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--canonarc-list-mode",
+        "--list-mode",
+        dest="canonarc_list_mode",
         type=str,
         default="turn",
-        choices=["turn", "span"],
+        choices=["turn", "span", "cohort", "cohort-oracle"],
         help=(
-            "List-question prompt target: 'turn' asks for the turn(s) that state the answer; "
-            "'span' asks for the contiguous discussion range."
+            "List-question prompt/resolution mode: 'turn' (default, primary ToM metric) asks for "
+            "the turn(s) that state the answer; 'span' asks for the contiguous discussion range; "
+            "'cohort' is an opt-in diagnostic deriving the cohort from CanonArc presence-change "
+            "intervals anchored by the model's selected turns (no benchmark metadata) and reporting "
+            "model-answer and cohort-resolved scores side-by-side; 'cohort-oracle' is an explicit "
+            "diagnostic ceiling using FANToM's joining_speaker metadata."
         ),
     )
     parser.add_argument(
