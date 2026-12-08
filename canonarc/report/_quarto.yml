@@ -33,6 +33,12 @@ format:
     section-numbering: 1.1.1
 
 bibliography: references.bib
+
+# Give every auto-width Markdown table content-proportional columns in the
+# Typst/PDF output; see filters/table-widths.lua.
+filters:
+  - filters/table-widths.lua
+
 execute:
   echo: false
   warning: false

@@ -1102,6 +1102,17 @@ def plot_verbosity_contamination(df: pd.DataFrame) -> go.Figure:
         )
     )
     fig.update_layout(barmode="group", bargap=0.26)
+    fig.add_annotation(
+        text="↓ Lower is better",
+        xref="paper",
+        yref="paper",
+        x=0.0,
+        y=1.11,
+        xanchor="left",
+        yanchor="bottom",
+        showarrow=False,
+        font=dict(size=11.5, color="#4B5563"),
+    )
     fig.update_yaxes(
         title_text="List Responses Naming an Unaware Character (%)",
         ticksuffix="%",
@@ -1661,17 +1672,17 @@ def build_headline_table_md(df: pd.DataFrame) -> str:
     """Render compact Markdown pipe table of Raw vs CanonArc across all 6 models (No-Think)."""
     sub = df[df["reasoning"] == "No-Think"].copy()
     order = [
-        ("Gemma 4-12B", "Gemma 12B (4b)"),
-        ("Qwen 3.8-27B", "Qwen 27B (4b)"),
-        ("DeepSeek Flash", "DeepSeek API"),
-        ("GPT-6.2 Sol", "GPT-6.2 API"),
-        ("Qwen 4-35B-A3B", "Qwen4 35B (4b)"),
-        ("Qwen 3.5-9B", "Qwen 9B (4b)"),
+        ("Gemma 4-12B", "Gemma 12B"),
+        ("Qwen 3.8-27B", "Qwen 27B"),
+        ("DeepSeek Flash", "DeepSeek"),
+        ("GPT-6.2 Sol", "GPT-6.2"),
+        ("Qwen 4-35B-A3B", "Qwen4 35B"),
+        ("Qwen 3.5-9B", "Qwen 9B"),
     ]
     lines = [
         "| Model | Mode | ALL* | Δ | ALL | MC | Dist | 1st | 2nd | AnsL | InfoL | Fact |",
         "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-        f"| **Human (Kim et al., n=32)** | Ref | — | — | **{HUMAN_BASELINE['ALL']:.1f}%** | "
+        f"| **Human** | Ref | — | — | **{HUMAN_BASELINE['ALL']:.1f}%** | "
         f"**{HUMAN_BASELINE['Belief_Choice']:.1f}%** | — | — | — | "
         f"**{HUMAN_BASELINE['Ans_List']:.1f}%** | **{HUMAN_BASELINE['Info_List']:.1f}%** | — |",
     ]
@@ -1780,20 +1791,28 @@ def build_control_table_md(df_10: pd.DataFrame) -> str:
     """Render Markdown pipe table of accessible control-task diagnostics."""
     sub = df_10[df_10["reasoning"] == "No-Think"]
     order = ["Gemma 4-12B", "Qwen 3.8-27B", "DeepSeek Flash", "GPT-6.2 Sol", "Qwen 4-35B-A3B", "Qwen 3.5-9B"]
+    short = {
+        "Gemma 4-12B": "Gemma 12B",
+        "Qwen 3.8-27B": "Qwen 27B",
+        "DeepSeek Flash": "DeepSeek",
+        "GPT-6.2 Sol": "GPT-6.2",
+        "Qwen 4-35B-A3B": "Qwen4 35B",
+        "Qwen 3.5-9B": "Qwen 9B",
+    }
     lines = [
-        "| Model (n=23 Accessible Sets) | Raw ALL* | CanonArc ALL* | Acc. MC (Raw → Arc) | Acc. Dist. (Raw → Arc) | Acc. Ans List | Acc. Info List |",
+        "| Model | Raw ALL* | CanonArc ALL* | Acc. MC (Raw → Arc) | Acc. Dist. (Raw → Arc) | Acc. Ans List | Acc. Info List |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for m in order:
         r = sub[(sub["model_label"] == m) & (sub["mode"] == "Raw")].iloc[0]
         a = sub[(sub["model_label"] == m) & (sub["mode"] == "CanonArc")].iloc[0]
-        r_mc = f"**{r['Control_Belief_Choice']:.1f}%**" if r["Control_Belief_Choice"] > a["Control_Belief_Choice"] else f"{r['Control_Belief_Choice']:.1f}%"
-        a_mc = f"**{a['Control_Belief_Choice']:.1f}%**" if a["Control_Belief_Choice"] >= r["Control_Belief_Choice"] else f"{a['Control_Belief_Choice']:.1f}%"
+        r_mc = f"**{r['Control_Belief_Choice']:.1f}**" if r["Control_Belief_Choice"] > a["Control_Belief_Choice"] else f"{r['Control_Belief_Choice']:.1f}"
+        a_mc = f"**{a['Control_Belief_Choice']:.1f}**" if a["Control_Belief_Choice"] >= r["Control_Belief_Choice"] else f"{a['Control_Belief_Choice']:.1f}"
         lines.append(
-            f"| **{m}** | {r['Control_ALL*']:.1f}% | {a['Control_ALL*']:.1f}% | "
-            f"{r_mc} → {a_mc} | "
-            f"{r['Control_Belief_Dist']:.1f}% → {a['Control_Belief_Dist']:.1f}% | "
-            f"{r['Control_Ans_List']:.1f}% → {a['Control_Ans_List']:.1f}% | "
-            f"{r['Control_Info_List']:.1f}% → {a['Control_Info_List']:.1f}% |"
+            f"| **{short[m]}** | {r['Control_ALL*']:.1f}% | {a['Control_ALL*']:.1f}% | "
+            f"{r_mc}→{a_mc} | "
+            f"{r['Control_Belief_Dist']:.1f}→{a['Control_Belief_Dist']:.1f} | "
+            f"{r['Control_Ans_List']:.1f}→{a['Control_Ans_List']:.1f} | "
+            f"{r['Control_Info_List']:.1f}→{a['Control_Info_List']:.1f} |"
         )
     return "\n".join(lines)

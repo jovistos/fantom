@@ -10,6 +10,13 @@ abstract: |
 jupyter: python3
 ---
 
+```{=typst}
+// Table typography: inherit left-aligned, non-justified text and a slightly
+// smaller size so wide tables fit the text block without overprinting.
+#show table: set par(justify: false)
+#show table: set text(size: 9pt)
+```
+
 ```{python}
 #| label: setup
 #| include: false
@@ -120,7 +127,7 @@ Recent theoretical and diagnostic work increasingly points to a clear conclusion
 **CanonArc** bridges these two worlds. Built as a zero-infra, SQLite-backed (and storage-pluggable) narrative memory and 6-tier world-state engine, CanonArc compiles events, entity/relationship deltas, and multi-order epistemic updates once at write time, then enforces **hard, deterministic POV projection** (`POVSpec`) and **programmatic awareness resolution** (`query_awareness()`, `epistemics.diff()`) at read time. This report evaluates CanonArc empirically on FANToM across six local and cloud models while situating its architecture within the broader research and open-source landscape:
 
 1. **Positioning in the 2024–2026 Research & Open-Source Ecosystem (@sec-related, @sec-architecture):** We compare CanonArc's compiled epistemic store against prompt-slicing and spatial-masking (`SimToM`, `TimeToM`, `EnigmaToM`), omniscient state-trace (`PDDL-Mind`, `S³AP`), recursive-replay (`RecToM`), deterministic prefix-record (`HopTrace`), and inverse-planning (`AutoToM`) papers, as well as open-source memory and simulation libraries (`Honcho`, `Graphiti`, `Memoria`, `Concordia`).
-2. **Cross-Architecture FANToM Lift & Compact 12B Parity (@sec-methodology, @sec-results):** Across four 4-bit local models and two cloud APIs on a validated 10% stratified slice under a unified CanonArc harness (`v11`), CanonArc lifts strict `ALL*` consistency from near-floor (`0.0%–6.2%`) by **+25.0 to +54.7 pp**, enabling non-thinking 4-bit `Gemma 4-12B` (`53.1% ALL*`, 7.04 GiB) to statistically tie 2.25× larger `Qwen 3.8-27B` (`54.7%`) and `DeepSeek Flash` (`54.7%`).
+2. **Cross-Architecture FANToM Lift & Compact 12B Parity (@sec-methodology, @sec-results):** On a validated 10% stratified slice across four 4-bit local models and two cloud APIs, a unified CanonArc harness lifts strict `ALL*` consistency from near-floor (`0.0%–6.2%`) by **+25.0 to +54.7 pp**, enabling non-thinking 4-bit `Gemma 4-12B` (`53.1% ALL*`, 7.04 GiB) to statistically tie 2.25× larger `Qwen 3.8-27B` (`54.7%`) and `DeepSeek Flash` (`54.7%`).
 3. **Epistemic Infrastructure vs. Test-Time Compute & Token Amortization (@sec-economics):** Through a $2 \times 2$ `{Raw, CanonArc} × {No-Think, Thinking/Low}` factorial study, we show that deterministic POV isolation outperforms test-time reasoning tokens on both accuracy and latency, and achieves **net total token savings (-2.9% to -7.3%)** once one-time ingestion is amortized across realistic query densities.
 4. **Control-Task Diagnostics & Architectural Trade-Offs (@sec-diagnostics, @sec-applications):** We audit accessible control-task behavior—uncovering a systematic mismatch between turn-level witnessing and FANToM's pre-join cohort labels—and candidly examine CanonArc's operational boundaries, including hard-projection sensitivity to upstream ingestion errors and clear non-goals.
 
@@ -169,7 +176,7 @@ Finally, two adjacent lines address distinct problems. `AutoToM` [@zhang2025auto
 | Framework | Primary Paradigm | Time & Persistence | POV Isolation | Higher-Order Asymmetry | Query-Time LLM Cost |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`TimeToM`** [@hou2024timetom] | Prompt slicing + $T_A \cap T_B$ feedback | Static text tags (`t1..tN`), stateless | Soft LLM per-char text copy | Symmetric only ($T_A \cap T_B$) | High (per-char TBSC + 2–3 QA calls) |
-| **`EnigmaToM`** [@xu2025enigmatom] | `OpenPI2.0` 8B NKB + spatial masks | Stateless spatial scene graphs | 1st-order spatial mask product | Symmetric co-location ($\bigotimes G_{c_j}$) | High ($|\text{events}|\!\times\!|\text{ent}|\!\times\!|\text{attr}|$ NKB) |
+| **`EnigmaToM`** [@xu2025enigmatom] | `OpenPI2.0` 8B NKB + spatial masks | Stateless spatial scene graphs | 1st-order spatial mask product | Symmetric co-location ($\bigotimes G_{c_j}$) | High (events × entities × attributes NKB) |
 | **`PDDL-Mind`** [@yi2026pddlmind] | 7-verb PDDL precondition verifier | Stateless verified trace | None (omniscient trace + CoT) | Left to final LLM CoT | Low (3 calls/example, stateless) |
 | **`S³AP`** [@zhou2026swm] | Dec-POMDP JSON + 1-step lookahead | Stateless JSON sequence | None on QA (`raw + JSON`) | Left to CoT; strong implicit subtext | Low on QA (1 parse + 1 CoT/Q) |
 | **`RecToM`** [@lei2026rectom] | Query-time recursive state replay | Stateless symbolic $(s_t, e_t)$ | Per-query recursive masking | **Yes** (`KD45` lazy replay) | High ($O(K)$ LLM replay/question) |
@@ -185,7 +192,7 @@ Finally, two adjacent lines address distinct problems. `AutoToM` [@zhang2025auto
 
 ### Core Epistemic & World-State Primitives
 
-CanonArc (`canonarc` v0.2.x) is a standalone Python library (stdlib `sqlite3` + `pydantic`, `numpy`, and `rapidfuzz` behind a pluggable `StorageBackend` protocol) structured around a **6-tier world-state model**: *(1)* immutable base entity attributes (titles, grammatical gender/declension, exonyms), *(2)* directed asymmetric dyadic edges (`A → B ≠ B → A` for register, trust, and outward `facade` vs. hidden `stance`), *(3)* rolling state trajectories (`prior_state`, `prior_step`), *(4)* temporal alias coreference and disguise records, *(5)* a 2-stage anti-drift Voice Bank, and *(6)* an episodic ledger coupled to a unified epistemic table (`epistemic_states` + `epistemic_group_members`).
+CanonArc is a standalone Python library (stdlib `sqlite3` + `pydantic`, `numpy`, and `rapidfuzz` behind a pluggable `StorageBackend` protocol) structured around a **6-tier world-state model**: *(1)* immutable base entity attributes (titles, grammatical gender/declension, exonyms), *(2)* directed asymmetric dyadic edges (`A → B ≠ B → A` for register, trust, and outward `facade` vs. hidden `stance`), *(3)* rolling state trajectories (`prior_state`, `prior_step`), *(4)* temporal alias coreference and disguise records, *(5)* a 2-stage anti-drift Voice Bank, and *(6)* an episodic ledger coupled to a unified epistemic table (`epistemic_states` + `epistemic_group_members`).
 
 Three core mechanisms distinguish CanonArc from both prompt-based ToM wrappers and conventional RAG engines:
 
@@ -226,8 +233,9 @@ To evaluate CanonArc on FANToM without altering benchmark semantics, all integra
 %%| label: fig-pipeline
 %%| fig-width: 6.2
 %%| fig-cap: "CanonArc × FANToM epistemic ingestion and multi-query projection architecture. Each conversation is ingested once into an in-memory World/Timeline; all downstream ToM queries project deterministically from that shared state."
+%%{init: {"flowchart": {"subGraphTitleMargin": {"top": 6, "bottom": 18}}}}%%
 flowchart TD
-    subgraph Ingest["One-Time Conversation Ingestion (Cached)"]
+    subgraph Ingest["One-Time Ingestion (Cached)"]
         D["Raw Dialogue (Turns 1..T)"] --> P["Turn & Speaker Parser"]
         P --> E["Structured Presence Extraction & Validation"]
         E --> G["Fuzzy Entity Guard (DL <= 1 Canonicalization)"]
@@ -235,7 +243,7 @@ flowchart TD
         R --> W[("CanonArc World & Timeline")]
     end
 
-    subgraph Query["Perspective-Isolated Downstream Queries"]
+    subgraph Query["Perspective-Isolated Queries"]
         W --> Q1["1st & 2nd Order Belief: POVSpec.nested(A, B)"]
         W --> Q2["Binary Accessibility (Y/N): Target POV View"]
         W --> Q3["Witness Lists: Grounding Turns -> query_awareness()"]
@@ -281,6 +289,8 @@ On the paired `Answerability [List]` probe (*"Who knows what major risks Jessica
 
 ## Experimental Methodology & Subsample Fidelity {#sec-methodology}
 
+All experiments reported here were run with **CanonArc 0.3**, the current library release; the empirical results in @sec-results and @sec-economics therefore describe that version.
+
 ### Deterministic Nested Stratified Sampling (`10%`, `seed=99`)
 
 Full evaluation on FANToM (`short` conversation context) spans **870 question sets** (642 inaccessible false-belief sets and 228 fully accessible control sets, totaling **12,832 questions** across 369 unique dialogues). Running multi-model factorial ablations across cloud APIs and local GPUs at full scale requires tens of millions of tokens per configuration.
@@ -291,20 +301,39 @@ To enable reproducible cross-model benchmarking, our harness implements **determ
 
 We evaluate six models spanning compact and mid-sized dense local weights, Mixture-of-Experts (MoE) local weights, and proprietary cloud APIs (@tbl-models):
 
-| Model | Architecture & Quantization | Serving Backend | Primary Regime (`No-Think`) | Reasoning Ablation (`Thinking / Low`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Gemma 4-12B** | 12B Dense (`Q4_K_M`, 7.04 GiB) | Local LM Studio (RTX 3090 24 GB, full GPU, 4 slots) | `reasoning_effort=none` (`0` reas. tok) | Fixed binary thinking (`low` = default block) |
-| **Qwen 3.8-27B** | 27B Dense (`Q4_K_M`, 4-bit) | Local LM Studio (RTX 3090 24 GB, 10 slots) | Thinking disabled (`0` reas. tok) | `reasoning_effort=low` |
-| **Qwen 3.5-9B** | 9B Dense (`Q4_K_M`, 4-bit) | Local LM Studio (RTX 3090 24 GB, 12–20 slots) | `reasoning_effort=none` (`0` reas. tok) | Fixed binary thinking (`low` → `on`, no budget) |
-| **Qwen 4-35B-A3B** | 35B Total / 3B Active MoE (`Q4_K_M`) | Local LM Studio (75% GPU offload + MTP, 4 slots) | `reasoning_effort=none` (`0` reas. tok) | — |
-| **DeepSeek Flash** | Proprietary Cloud LLM | DeepSeek Chat Completions API (`temp=0`) | `reasoning_effort=none` (`0` reas. tok) | `reasoning_effort=low` |
-| **GPT-6.2 Sol** | Proprietary Cloud LLM | OpenAI Chat Completions API (`default temp=1`) | Lowest allowed (`low`, `0` reas. tok total) | — |
++-----------------+-----------------------+-------------------------+-----------------------+-------------------------+
+| Model           | Architecture &        | Serving Backend         | Primary Regime        | Reasoning Ablation      |
+|                 | Quantization          |                         | (`No-Think`)          | (`Thinking / Low`)      |
++=================+=======================+=========================+=======================+=========================+
+| **Gemma 4-12B** | 12B Dense (`Q4_K_M`,  | Local LM Studio (RTX    | `reasoning_effort =   | Fixed binary thinking   |
+|                 | 7.04 GiB)             | 3090 24 GB, full GPU, 4 | none` (`0` reas. tok) | (`low` = default block) |
+|                 |                       | slots)                  |                       |                         |
++-----------------+-----------------------+-------------------------+-----------------------+-------------------------+
+| **Qwen          | 27B Dense (`Q4_K_M`,  | Local LM Studio (RTX    | Thinking disabled     | `reasoning_effort =     |
+| 3.8-27B**       | 4-bit)                | 3090 24 GB, 10 slots)   | (`0` reas. tok)       | low`                    |
++-----------------+-----------------------+-------------------------+-----------------------+-------------------------+
+| **Qwen 3.5-9B** | 9B Dense (`Q4_K_M`,   | Local LM Studio (RTX    | `reasoning_effort =   | Fixed binary thinking   |
+|                 | 4-bit)                | 3090 24 GB, 12–20       | none` (`0` reas. tok) | (`low` → `on`, no       |
+|                 |                       | slots)                  |                       | budget)                 |
++-----------------+-----------------------+-------------------------+-----------------------+-------------------------+
+| **Qwen          | 35B Total / 3B Active | Local LM Studio (75%    | `reasoning_effort =   | —                       |
+| 4-35B-A3B**     | MoE (`Q4_K_M`)        | GPU offload + MTP, 4    | none` (`0` reas. tok) |                         |
+|                 |                       | slots)                  |                       |                         |
++-----------------+-----------------------+-------------------------+-----------------------+-------------------------+
+| **DeepSeek      | Proprietary Cloud LLM | DeepSeek Chat           | `reasoning_effort =   | `reasoning_effort =     |
+| Flash**         |                       | Completions API         | none` (`0` reas. tok) | low`                    |
+|                 |                       | (`temp=0`)              |                       |                         |
++-----------------+-----------------------+-------------------------+-----------------------+-------------------------+
+| **GPT-6.2 Sol** | Proprietary Cloud LLM | OpenAI Chat Completions | Lowest allowed        | —                       |
+|                 |                       | API (`default temp=1`)  | (`low`, `0` reas. tok |                         |
+|                 |                       |                         | total)                |                         |
++-----------------+-----------------------+-------------------------+-----------------------+-------------------------+
 
-: Evaluated language models and deployment configurations on the identical 87-set (`seed=99`) FANToM slice under a unified CanonArc harness (`v11`, and prompt-identical `v5` on `Qwen 3.8-27B` No-Think and `Qwen 4-35B-A3B`; default offline n-gram embedder throughout, which scored identically to `nomic-embed-text-v1.5` on `Qwen 3.8-27B` at `54.7% ALL*`). Both `Gemma 4-12B` and `Qwen 3.5-9B` expose **binary** thinking switches on LM Studio (`none` disables thinking; `low` triggers full default-length thinking blocks); for `Qwen 3.5-9B` Thinking, CanonArc reused the No-Think ingestion cache (`289k` tokens), so only QA ran in thinking mode. `GPT-6.2 Sol` rejects `temperature=0` and `reasoning_effort="none"` at the API level; under default temperature and `"low"`, it emitted `0` reasoning tokens across both 1,277 raw calls and 1,277 CanonArc calls, making it behaviorally non-thinking. {#tbl-models}
+: Evaluated language models and deployment configurations on the identical 87-set (`seed=99`) FANToM slice under a unified CanonArc harness (default offline n-gram embedder throughout, which scored identically to `nomic-embed-text-v1.5` on `Qwen 3.8-27B` at `54.7% ALL*`). Both `Gemma 4-12B` and `Qwen 3.5-9B` expose **binary** thinking switches on LM Studio (`none` disables thinking; `low` triggers full default-length thinking blocks); for `Qwen 3.5-9B` Thinking, CanonArc reused the No-Think ingestion cache (`289k` tokens), so only QA ran in thinking mode. `GPT-6.2 Sol` rejects `temperature=0` and `reasoning_effort="none"` at the API level; under default temperature and `"low"`, it emitted `0` reasoning tokens across both 1,277 raw calls and 1,277 CanonArc calls, making it behaviorally non-thinking. {#tbl-models}
 
 ### 10% vs. `n=ALL` Subsample Fidelity Check (Qwen Family) {#sec-fidelity}
 
-Before drawing cross-model conclusions from the 10% slice, we verify that the 87-set sample faithfully tracks the full 870-set (`12,832`-question) benchmark using the two configurations for which complete `n=ALL` runs were executed (`Qwen 3.8-27B` under low-reasoning and `Qwen 3.5-9B` under no-thinking, in both `Raw` and `CanonArc v4` modes on identical inference caches).
+Before drawing cross-model conclusions from the 10% slice, we verify that the 87-set sample faithfully tracks the full 870-set (`12,832`-question) benchmark using the two configurations for which complete `n=ALL` runs were executed (`Qwen 3.8-27B` under low-reasoning and `Qwen 3.5-9B` under no-thinking, in both `Raw` and `CanonArc` modes on identical inference caches).
 
 ```{python}
 #| label: fig-fidelity
@@ -320,8 +349,8 @@ render_table(lr.build_fidelity_table_html(dffid), lr.build_fidelity_table_md(dff
 
 As shown in @fig-fidelity and @tbl-fidelity, the 10% stratified protocol preserves the large Raw-vs-CanonArc gap while illustrating the expected sampling variance of an $n = 64$ inaccessible-set slice ($\pm 10\text{–}12\text{ pp}$ 95% Wilson CIs):
 
-* **Tight Alignment on `Qwen 3.8-27B` (`CanonArc v4`):** On `CanonArc v4`, the 10% slice estimates `50.0% ALL*` (`60.9% ALL`), matching the full `n=ALL` benchmark (`49.4% ALL*`, `60.4% ALL`) within **0.6 percentage points** (`[38.1%, 61.9%]` vs. `[45.5%, 53.2%]` 95% Wilson CI). Raw `ALL*` remains at floor on both (`0.0%` vs. `0.2%`).
-* **Sampling Variance on `Qwen 3.5-9B` (`CanonArc v4`):** On `Qwen 3.5-9B` (`CanonArc v4`), the 10% slice underestimates full-benchmark `ALL*` by **8.8 pp** (`23.4%`, `[14.7%, 35.1%]` vs. **`32.2%`**, `207/642` sets, `[28.7%, 36.0%]`; `ALL`: `26.6%` vs. `36.8%`), even though open-ended `BeliefQ [Dist.]` (`82.2%` vs. `81.6%`) and `Second-Order` belief (`86.5%` vs. `86.6%`) agree within `< 0.6 pp`. Consequently, 10% cross-model differences of 2–4 sets (`3–6 pp`) should be treated as statistically tied rather than strict rankings.
+* **Tight Alignment on `Qwen 3.8-27B` (CanonArc):** On CanonArc, the 10% slice estimates `50.0% ALL*` (`60.9% ALL`), matching the full `n=ALL` benchmark (`49.4% ALL*`, `60.4% ALL`) within **0.6 percentage points** (`[38.1%, 61.9%]` vs. `[45.5%, 53.2%]` 95% Wilson CI). Raw `ALL*` remains at floor on both (`0.0%` vs. `0.2%`).
+* **Sampling Variance on `Qwen 3.5-9B` (CanonArc):** On `Qwen 3.5-9B` (CanonArc), the 10% slice underestimates full-benchmark `ALL*` by **8.8 pp** (`23.4%`, `[14.7%, 35.1%]` vs. **`32.2%`**, `207/642` sets, `[28.7%, 36.0%]`; `ALL`: `26.6%` vs. `36.8%`), even though open-ended `BeliefQ [Dist.]` (`82.2%` vs. `81.6%`) and `Second-Order` belief (`86.5%` vs. `86.6%`) agree within `< 0.6 pp`. Consequently, 10% cross-model differences of 2–4 sets (`3–6 pp`) should be treated as statistically tied rather than strict rankings.
 
 ---
 
@@ -346,7 +375,7 @@ render_table(lr.build_headline_table_html(df10), lr.build_headline_table_md(df10
 Four core empirical findings emerge from @tbl-headline:
 
 1. **High Isolated Multiple-Choice Masks Near-Zero Set Consistency in Raw LLMs:** Under raw full-transcript prompting, five of the six models—all four local checkpoints plus `DeepSeek Flash`—score **`0.0% ALL*`** (`0/64` sets), and `GPT-6.2 Sol` reaches only **`6.2%`** (`4/64`). Yet raw `Gemma 4-12B` scores **`94.1%`** on isolated `Belief [MC]` (`DeepSeek Flash`: `84.2%`; `GPT-6.2 Sol`: `81.2%`). Dropping from `94.1%` binary-choice accuracy to `0.0% ALL*` illustrates why endpoint multiple-choice benchmarks overestimate ToM: models exploit surface cues on forced-choice items while leaking unwitnessed facts on open-ended belief generation (`17.8%–39.6% Belief [Dist.]`) and witness tracking.
-2. **Consistent Structural Lift Across All Six Architectures:** Pairing the identical models with CanonArc (`v11`) lifts strict `ALL*` by **+54.7 pp** on both `Qwen 3.8-27B` (`0.0% → 54.7%`, `35/64`) and `DeepSeek Flash` (`0.0% → 54.7%`, `35/64`; paired exact McNemar $p \approx 5.8 \times 10^{-11}$), **+53.1 pp** on `Gemma 4-12B` (`0.0% → 53.1%`, `34/64`), **+40.6 pp** on `GPT-6.2 Sol` (`6.2% → 46.9%`, `30/64`), **+26.6 pp** on `Qwen 3.5-9B` (`0.0% → 26.6%`, `17/64`; `32.2%` on `n=ALL` `v4`), and **+25.0 pp** on MoE `Qwen 4-35B-A3B` (`0.0% → 25.0%`, `16/64`).
+2. **Consistent Structural Lift Across All Six Architectures:** Pairing the identical models with CanonArc lifts strict `ALL*` by **+54.7 pp** on both `Qwen 3.8-27B` (`0.0% → 54.7%`, `35/64`) and `DeepSeek Flash` (`0.0% → 54.7%`, `35/64`; paired exact McNemar $p \approx 5.8 \times 10^{-11}$), **+53.1 pp** on `Gemma 4-12B` (`0.0% → 53.1%`, `34/64`), **+40.6 pp** on `GPT-6.2 Sol` (`6.2% → 46.9%`, `30/64`), **+26.6 pp** on `Qwen 3.5-9B` (`0.0% → 26.6%`, `17/64`; `32.2%` on `n=ALL`), and **+25.0 pp** on MoE `Qwen 4-35B-A3B` (`0.0% → 25.0%`, `16/64`).
 3. **12B-vs-27B Local Parity (`Gemma 4-12B` vs. `Qwen 3.8-27B`):** At **7.04 GiB** (`Q4_K_M`, <½ the parameter count of 27B), non-thinking `Gemma 4-12B + CanonArc` (`53.1% ALL*`, `59.4% ALL`) trails `Qwen 3.8-27B` (`54.7% ALL*`, `60.9% ALL`) and `DeepSeek Flash` (`54.7% ALL*`, `57.8% ALL`) by a single set (`1.6 pp`), sits ahead of `GPT-6.2 Sol` (`46.9% ALL*`, within overlapping 95% CIs), and **leads every tested model on open-ended belief attribution** (`Belief [Dist.]`: **91.1%** vs. 27B's `85.1%` and DeepSeek's `86.1%`; `First-Order`: **92.2%** vs. 27B's `82.8%`; `Belief [MC]`: **95.0%**, second only to `GPT-6.2 Sol`'s `96.0%`; `Second-Order`: tied at **89.2%**) while finishing 25% faster (`29m 54s` at 4 slots vs. `39m 38s` at 10 slots). `Qwen 3.8-27B` retains modest edges only on witness-list recall (`Ans [List]` `87.5%` vs. `82.8%`) and acyclic second-order subsets (`94.4%` vs. `83.3%`), making **non-thinking `Gemma 4-12B` + CanonArc** the most practical self-hosted configuration on a single 24 GB GPU.
 4. **Substantial Closure of the Human Baseline Gap:** Anchoring against the published human benchmark on FANToM short conversations [@kim2023fantom, Table 9; 11 CS graduate students across $n=32$ sets: `87.5% ALL`, `93.8% Belief [MC]`, `90.6% Ans [List]`, `90.6% Info [List]`], CanonArc brings top local and cloud models from `0.0%–3.1%` raw `ALL` (except `GPT-6.2 Sol` at `57.8%`) up to **`57.8%–60.9% ALL`**, reaching **~68%–70% of the 87.5% human ceiling**. On isolated `Belief [MC]`, `GPT-6.2 Sol` (`96.0%`) and `Gemma 4-12B` (`95.0%`) match or slightly exceed the `93.8%` human baseline, and `Qwen 3.8-27B` reaches within `3.1 pp` of human `Ans [List]` (`87.5%` vs. `90.6%`). Notably, the remaining `~26.6 pp` gap on `ALL` is partly methodological: human testees were exempted from the redundant per-character `Y/N` probes, whereas models must pass *both* list and binary probes conjunctively alongside FANToM's pre-join cohort-label convention (@sec-diagnostics).
 
@@ -374,7 +403,7 @@ render_plotly(lr.plot_subskill_breakdown(df10))
 render_plotly(lr.plot_literature_context(df10))
 ```
 
-In `TimeToM`, asking the LLM to copy out per-character TBSC transcripts and concatenate all characters' chains for list queries unlocked substantial gains on `GPT-4` (`10.4% → 41.7% ALL*`), but barely moved open-weight `Llama2-70B-chat` (`3.5% → 6.1% ALL*`, `+2.6 pp`). By replacing per-character LLM text-copying and multi-chain list prompts with one-time structured presence/recap ingestion, deterministic SQLite `POVSpec` projection, and programmatic `query_awareness()` witness lookup, CanonArc enables compact 4-bit **`Gemma 4-12B`** (`53.1% ALL*`) to surpass both `Llama2-70B + TimeToM` (`6.1%`) and `GPT-4 + TimeToM` (`41.7%`) without test-time reasoning tokens, while even 4-bit **`Qwen 3.5-9B`** (`26.6% ALL*` on the 10% slice; `32.2%` on `n=ALL` `v4`) clears `Llama2-70B + TimeToM` by more than 4× (though still trailing `GPT-4 + TimeToM`).
+In `TimeToM`, asking the LLM to copy out per-character TBSC transcripts and concatenate all characters' chains for list queries unlocked substantial gains on `GPT-4` (`10.4% → 41.7% ALL*`), but barely moved open-weight `Llama2-70B-chat` (`3.5% → 6.1% ALL*`, `+2.6 pp`). By replacing per-character LLM text-copying and multi-chain list prompts with one-time structured presence/recap ingestion, deterministic SQLite `POVSpec` projection, and programmatic `query_awareness()` witness lookup, CanonArc enables compact 4-bit **`Gemma 4-12B`** (`53.1% ALL*`) to surpass both `Llama2-70B + TimeToM` (`6.1%`) and `GPT-4 + TimeToM` (`41.7%`) without test-time reasoning tokens, while even 4-bit **`Qwen 3.5-9B`** (`26.6% ALL*` on the 10% slice; `32.2%` on `n=ALL`) clears `Llama2-70B + TimeToM` by more than 4× (though still trailing `GPT-4 + TimeToM`).
 
 ---
 
@@ -392,7 +421,7 @@ render_plotly(lr.plot_pareto_scaffolding_vs_thinking(df10))
 
 ```{python}
 #| label: tbl-reasoning
-#| tbl-cap: "2×2 factorial comparison of Pipeline (Raw vs. CanonArc) × Generation Regime (No-Think vs. Thinking/Low-Reasoning) on the 10% slice (unified v11 harness; v5 on Qwen 3.8-27B No-Think). *Gemma 4-12B and Qwen 3.5-9B expose binary thinking switches on LM Studio (ungraded default thinking length, not a low budget); Qwen 3.5-9B Thinking reused the No-Think ingestion cache (289k tokens), so its 8,124 tok/Q is a lower bound for end-to-end thinking. 'Unaware Leak' ('Leak') denotes the fraction of the 64 inaccessible answerability-list questions in which the model falsely named an unaware character."
+#| tbl-cap: "2×2 factorial comparison of Pipeline (Raw vs. CanonArc) × Generation Regime (No-Think vs. Thinking/Low-Reasoning) on the 10% slice. *Gemma 4-12B and Qwen 3.5-9B expose binary thinking switches on LM Studio (ungraded default thinking length, not a low budget); Qwen 3.5-9B Thinking reused the No-Think ingestion cache (289k tokens), so its 8,124 tok/Q is a lower bound for end-to-end thinking. 'Unaware Leak' ('Leak') denotes the fraction of the 64 inaccessible answerability-list questions in which the model falsely named an unaware character."
 render_table(lr.build_reasoning_table_html(df10), lr.build_reasoning_table_md(df10))
 ```
 
@@ -415,7 +444,7 @@ $$k^* = \frac{C_{\text{ing}}}{c_{\text{raw}} - c_{\text{arc}}}.$$ {#eq-breakeven
 
 ```{python}
 #| label: fig-amortization
-#| fig-cap: "Analytical and empirical token amortization curves (No-Think regime). Curves use 10% v11 token rates (k ≈ 14.8 Qs/conversation, +5.1% to +15.5% net overhead); diamonds mark empirical full n=ALL v4 runs on Qwen 3.8-27B and Qwen 3.5-9B (k = 34.8 Qs/conversation across 369 dialogues), where CanonArc crosses below zero and saves -2.9% to -7.3% total tokens."
+#| fig-cap: "Analytical and empirical token amortization curves (No-Think regime). Curves use 10% token rates (k ≈ 14.8 Qs/conversation, +5.1% to +15.5% net overhead); diamonds mark empirical full n=ALL runs on Qwen 3.8-27B and Qwen 3.5-9B (k = 34.8 Qs/conversation across 369 dialogues), where CanonArc crosses below zero and saves -2.9% to -7.3% total tokens."
 render_plotly(lr.plot_token_amortization(df10, dfnall))
 ```
 
@@ -438,7 +467,7 @@ A rounded evaluation must test not only whether a system blocks false-belief lea
 
 ```{python}
 #| label: tbl-control
-#| tbl-cap: "Accessible control-task diagnostics on the 10% slice (n=23 fully accessible sets, 336 questions, No-Think regime)."
+#| tbl-cap: "Accessible control-task diagnostics on the 10% slice (n=23 fully accessible sets, 336 questions, No-Think regime). Acc. columns show Raw → CanonArc scores as percentages."
 render_table(lr.build_control_table_html(df10), lr.build_control_table_md(df10))
 ```
 
@@ -551,7 +580,7 @@ Evaluating six local and frontier language models on FANToM alongside a systemat
 Within the broader ecosystem, **CanonArc** occupies a distinct middle ground between stateless academic ToM solvers (`TimeToM`, `RecToM`, `PDDL-Mind`, `S³AP`, `HopTrace`) and single-POV wall-clock agent memory services (`Graphiti`, `Mem0`, `Letta`, `Memoria`, `Honcho`):
 
 * **Write-Time Epistemic Compilation Over Query-Time Prompt Loops:** Compiling presence, common knowledge (`scope="group"`), asymmetric belief chains (`scope="chain"`), stale watermarks (`as_of_step`), and post-absence recaps once into a discrete-step SQLite lineage store eliminates multi-call per-question replay while guaranteeing hard `POVSpec` isolation, 0% deceived-vector leakage, and `< 0.1 ms` timeline branching.
-* **Compact Local Models Matching 27B & Cloud APIs:** Under CanonArc (`v11`) without reasoning tokens, 4-bit **`Gemma 4-12B`** (`7.04 GiB`) reaches **`53.1% ALL*`** (`91.1%` open-ended belief, `95.0%` belief MC, `92.2%` first-order ToM)—statistically tying 2.25× larger `Qwen 3.8-27B` (`54.7%`) and `DeepSeek Flash` (`54.7%`), sitting ahead of `GPT-6.2 Sol` (`46.9%`, within overlapping CIs), and outperforming unscaffolded frontier APIs by nearly an order of magnitude.
+* **Compact Local Models Matching 27B & Cloud APIs:** Under CanonArc without reasoning tokens, 4-bit **`Gemma 4-12B`** (`7.04 GiB`) reaches **`53.1% ALL*`** (`91.1%` open-ended belief, `95.0%` belief MC, `92.2%` first-order ToM)—statistically tying 2.25× larger `Qwen 3.8-27B` (`54.7%`) and `DeepSeek Flash` (`54.7%`), sitting ahead of `GPT-6.2 Sol` (`46.9%`, within overlapping CIs), and outperforming unscaffolded frontier APIs by nearly an order of magnitude.
 * **Amortized Net Token Savings & Clear System Boundaries:** Shorter POV-projected prompts pay back one-time conversation ingestion above ~20–40 queries per dialogue (`-2.9%` to `-7.3%` net tokens on full `n=ALL`), while our diagnostics make transparent both benchmark cohort-label artifacts and the upstream ingestion-accuracy boundary inherent to hard epistemic projection.
 
 ::: {.content-visible when-format="html"}

@@ -225,15 +225,9 @@ table.academic-table td.model-cell {
 /* Worked Dialogue Case Study Boxes */
 .dialogue-compare {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.1rem;
   margin: 1.2rem 0;
-}
-
-@media (max-width: 860px) {
-  .dialogue-compare {
-    grid-template-columns: 1fr;
-  }
 }
 
 .dialogue-panel {
@@ -289,4 +283,54 @@ table.academic-table td.model-cell {
   border-left: 3px solid var(--accent-teal);
   border-radius: 4px;
   font-size: 0.83rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Figure 1 (mermaid pipeline) readability.
+   Quarto's cosmo mermaid palette maps subgraph (cluster) fills to a mid-gray
+   (--mermaid-fg-color--lightest) while keeping labels dark, so the diagram
+   renders as dark boxes with dark text. Pin an explicit light, high-contrast
+   palette for this figure. (The Typst PDF path uses mermaid's own theme, which
+   is already light, and is unaffected by these rules.)
+--------------------------------------------------------------------------- */
+#fig-pipeline-mermaid {
+  --mermaid-bg-color: #ffffff;
+  --mermaid-fg-color: #0f172a;
+  --mermaid-fg-color--lighter: #94a3b8;
+  --mermaid-fg-color--lightest: #eef2f7;
+  --mermaid-node-bg-color: #ffffff;
+  --mermaid-node-fg-color: #0f172a;
+  --mermaid-edge-color: #334155;
+  --mermaid-label-bg-color: #ffffff;
+  --mermaid-label-fg-color: #0f172a;
+}
+
+#fig-pipeline-mermaid .cluster rect {
+  fill: #eef2f7 !important;
+  stroke: #94a3b8 !important;
+}
+
+#fig-pipeline-mermaid .cluster-label text,
+#fig-pipeline-mermaid .cluster-label span,
+#fig-pipeline-mermaid .cluster span {
+  fill: #0f172a !important;
+  color: #0f172a !important;
+}
+
+#fig-pipeline-mermaid .node rect,
+#fig-pipeline-mermaid .node circle,
+#fig-pipeline-mermaid .node ellipse,
+#fig-pipeline-mermaid .node polygon,
+#fig-pipeline-mermaid .node path {
+  fill: #ffffff !important;
+  stroke: #1b4f72 !important;
+}
+
+#fig-pipeline-mermaid .label text,
+#fig-pipeline-mermaid .nodeLabel,
+#fig-pipeline-mermaid .edgeLabel,
+#fig-pipeline-mermaid .edgeLabel p,
+#fig-pipeline-mermaid .edgeLabel span {
+  fill: #0f172a !important;
+  color: #0f172a !important;
 }
