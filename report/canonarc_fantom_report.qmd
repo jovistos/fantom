@@ -1,0 +1,562 @@
+---
+title: "CanonArc × FANToM: Structured Epistemic Memory for Multi-Party Theory of Mind"
+subtitle: "Architecture, Ecosystem Positioning, and Cross-Model Empirical Evaluation of Perspective-Isolated World State"
+author: "Jovan Drenovčanin"
+date: today
+abstract: |
+  Large Language Models (LLMs) routinely pass isolated false-belief probes yet collapse when tracking evolving mental states across multi-party dialogues. Across six contemporary models—four 4-bit local open-weight checkpoints (Gemma 4-12B, Qwen 3.5-9B, Qwen 3.8-27B, Qwen 4-35B-A3B) and two cloud APIs (DeepSeek Flash, GPT-6.2 Sol)—evaluated on a deterministic 10% stratified slice of FANToM (1,277 questions across 64 false-belief and 23 accessible control bundles, validated against full 12,832-question runs), raw full-transcript prompting achieves only **0.0%–6.2%** strict bundle-level false-belief consistency (`ALL*`). A 2×2 reasoning ablation across four models confirms that this failure is structural rather than inferential: feeding omniscient transcripts into flat context windows induces context leakage, cross-question contradiction, and reasoning-verbosity contamination that extra test-time thinking tokens fail to fix.
+
+  Wrapping the same models with **CanonArc**—an embedded, discrete-step world-state and epistemic memory engine that compiles conversations once into append-only timelines, links post-absence recaps, enforces hard nested perspective projection, and resolves witness lists deterministically—lifts `ALL*` by **+25.0 to +54.7 percentage points** without test-time reasoning. Notably, non-thinking 4-bit **Gemma 4-12B** (7.04 GiB) reaches **53.1% `ALL*`** (91.1% open-ended belief, 95.0% multiple-choice), matching 2.25× larger Qwen 3.8-27B and DeepSeek Flash (both **54.7%**), whereas adding unconstrained thinking atop CanonArc multiplies token cost 4.0×–7.7× for no `ALL*` gain. Because perspective-pruned prompts are shorter than raw transcripts, one-time ingestion amortizes above ~20–40 queries per dialogue, cutting net total tokens by **2.9%–7.3%** on full-benchmark runs. Finally, we audit accessible control-task trade-offs—separating open-ended hedging from FANToM cohort-label artifacts—and situate CanonArc between stateless query-time ToM pipelines and single-POV agent-memory stores.
+jupyter: python3
+---
+
+```{python}
+#| label: setup
+#| include: false
+import json
+import os
+import sys
+from pathlib import Path
+from IPython.display import HTML, Image, Markdown
+
+sys.path.insert(0, str(Path.cwd()))
+import load_results as lr
+
+df10 = lr.load_10pct_dataframe()
+dffid = lr.load_fidelity_dataframe()
+dfnall = lr.load_full_nall_amortization_points()
+
+def _detect_is_html() -> bool:
+    info_path = os.environ.get("QUARTO_EXECUTE_INFO")
+    if info_path and Path(info_path).exists():
+        try:
+            info = json.loads(Path(info_path).read_text())
+            target = str(info.get("format", {}).get("pandoc", {}).get("to", "html")).lower()
+            return target.startswith("html") or target.startswith("revealjs")
+        except Exception:
+            pass
+    return True
+
+IS_HTML = _detect_is_html()
+
+def render_plotly(fig):
+    """Render interactive Plotly in HTML or high-DPI static PNG in PDF/DOCX/Markdown."""
+    if IS_HTML:
+        return HTML(
+            fig.to_html(
+                full_html=False,
+                include_plotlyjs=False,
+                config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"], "responsive": True},
+            )
+        )
+    h = int(fig.layout.height or 440)
+    png_bytes = fig.to_image(format="png", width=1060, height=h, scale=2.5)
+    return Image(data=png_bytes)
+
+def render_table(html_str: str, md_str: str):
+    """Render styled academic HTML table in HTML or native Markdown pipe table in PDF/DOCX."""
+    return HTML(html_str) if IS_HTML else Markdown(md_str)
+
+# Extract key summary numbers dynamically for executive cards
+nt = df10[df10["reasoning"] == "No-Think"]
+gemma_arc_nt = nt[(nt["model_label"] == "Gemma 4-12B") & (nt["mode"] == "CanonArc")].iloc[0]
+q27_arc_nt = nt[(nt["model_label"] == "Qwen 3.8-27B") & (nt["mode"] == "CanonArc")].iloc[0]
+max_raw_nt = nt[nt["mode"] == "Raw"]["ALL*"].max()
+gpt_raw_nt = nt[(nt["model_label"] == "GPT-6.2 Sol") & (nt["mode"] == "Raw")]["ALL*"].iloc[0]
+q27_nall_raw = dfnall[(dfnall["model_label"] == "Qwen 3.8-27B") & (dfnall["mode"] == "Raw")]["grand_tokens_per_q"].iloc[0]
+q27_nall_arc = dfnall[(dfnall["model_label"] == "Qwen 3.8-27B") & (dfnall["mode"] == "CanonArc")]["grand_tokens_per_q"].iloc[0]
+q27_nall_saving = 100.0 * (q27_nall_arc - q27_nall_raw) / q27_nall_raw
+```
+
+::: {.content-visible when-format="html"}
+```{python}
+#| label: plotly-bundle
+import plotly.offline as pyo
+if IS_HTML:
+    display(HTML(f"<script type='text/javascript'>{pyo.get_plotlyjs()}</script>"))
+```
+
+```{python}
+#| label: kpi-cards
+if IS_HTML:
+    display(HTML(f"""
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-value">{gemma_arc_nt['ALL*']:.1f}% at 12B</div>
+    <div class="kpi-label">Compact Local Parity (No-Think)</div>
+    <div class="kpi-sub">4-bit Gemma 4-12B + CanonArc (7.04 GiB) matches 27B Qwen ({q27_arc_nt['ALL*']:.1f}%) at &lt;½ the footprint</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">+25.0 to +54.7 pp</div>
+    <div class="kpi-label">Cross-Model Set-Consistency Lift</div>
+    <div class="kpi-sub">Consistent ALL* gains across all 6 tested local &amp; cloud models without reasoning tokens</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{gemma_arc_nt['ALL*']:.1f}% vs. {gpt_raw_nt:.1f}%</div>
+    <div class="kpi-label">Scaffolded Local vs. Raw Frontier</div>
+    <div class="kpi-sub">Gemma 4-12B + CanonArc surpasses raw GPT-6.2 Sol (8.5×) and DeepSeek Flash (0.0% raw)</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-value">{q27_nall_saving:.1f}% Net Tokens</div>
+    <div class="kpi-label">Amortized Token Reduction</div>
+    <div class="kpi-sub">Shorter POV-projected prompts pay back one-time ingestion at ≥20–40 queries/dialogue</div>
+  </div>
+</div>
+"""))
+```
+:::
+
+## Introduction {#sec-intro}
+
+Theory of Mind (ToM)—the ability to attribute beliefs, knowledge boundaries, and perceptual perspectives to oneself and others—is foundational to socially situated language agents [@sap2022neural; @kosinski2024evaluating]. Across interactive fiction, role-playing games (RPGs), multi-agent social simulations, sequential book/game localization, and collaborative team assistants, an LLM must continuously separate *omniscient ground truth* from *what a specific participant has actually witnessed, inferred, or been told up to causal step $t$*.
+
+Despite rapid advances in general reasoning, frontier and open-weight LLMs remain brittle under trivial perturbations to false-belief tasks [@ullman2023large] and under realistic conversational information asymmetry [@kim2023fantom]. The **FANToM** benchmark [@kim2023fantom] exposes this failure mode by embedding false-belief dynamics inside multi-party conversations where speakers casually join, depart, and rejoin ongoing discussions. Rather than scoring isolated multiple-choice guesses—where models routinely exploit surface shortcuts—FANToM measures **bundled set-level epistemic consistency (`ALL*`)**: to pass a single event, a system must simultaneously answer open-ended belief generation, multiple-choice belief attribution, per-character binary accessibility, and exhaustive witness-list queries without a single cross-question contradiction.
+
+Recent theoretical and diagnostic work increasingly points to a clear conclusion: **most LLM failures on multi-party ToM tasks stem not from an inability to comprehend social situations, but from unreliable implicit state tracking and perspective isolation inside an omniscient flat context window** [@hou2024timetom; @yi2026pddlmind; @you2026hoptrace]. Yet existing solutions tend to pull in two incompatible directions:
+
+* **Inference-time ToM prompting and replay pipelines** (`SimToM`, `TimeToM`, `RecToM`, `AutoToM`) operate statelessly over completed texts, re-filtering or re-simulating transcripts across multiple LLM calls per question without providing a persistent, branchable world store for live applications.
+* **Open-source agent memory frameworks** (`Graphiti`/`Zep`, `Mem0`, `Letta`, `Cognee`, `Memoria`, `Honcho`) provide persistent storage for conversational assistants, but almost universally operate as continuous wall-clock, single-POV stores—lacking discrete causal step isolation, hard multi-order character POV redaction, cover-story embedding isolation, or sub-millisecond timeline branching.
+
+**CanonArc** bridges these two worlds. Built as a zero-infra, SQLite-backed (and storage-pluggable) narrative memory and 6-tier world-state engine, CanonArc compiles events, entity/relationship deltas, and multi-order epistemic updates once at write time, then enforces **hard, deterministic POV projection** (`POVSpec`) and **programmatic awareness resolution** (`query_awareness()`, `epistemics.diff()`) at read time. This report evaluates CanonArc empirically on FANToM across six local and cloud models while situating its architecture within the broader research and open-source landscape:
+
+1. **Positioning in the 2024–2026 Research & Open-Source Ecosystem (@sec-related, @sec-architecture):** We compare CanonArc's compiled epistemic store against prompt-slicing and spatial-masking (`SimToM`, `TimeToM`, `EnigmaToM`), omniscient state-trace (`PDDL-Mind`, `S³AP`), recursive-replay (`RecToM`), deterministic prefix-record (`HopTrace`), and inverse-planning (`AutoToM`) papers, as well as open-source memory and simulation libraries (`Honcho`, `Graphiti`, `Memoria`, `Concordia`).
+2. **Cross-Architecture FANToM Lift & Compact 12B Parity (@sec-methodology, @sec-results):** Across four 4-bit local models and two cloud APIs on a validated 10% stratified slice under a unified CanonArc harness (`v11`), CanonArc lifts strict `ALL*` consistency from near-floor (`0.0%–6.2%`) by **+25.0 to +54.7 pp**, enabling non-thinking 4-bit `Gemma 4-12B` (`53.1% ALL*`, 7.04 GiB) to statistically tie 2.25× larger `Qwen 3.8-27B` (`54.7%`) and `DeepSeek Flash` (`54.7%`).
+3. **Epistemic Infrastructure vs. Test-Time Compute & Token Amortization (@sec-economics):** Through a $2 \times 2$ `{Raw, CanonArc} × {No-Think, Thinking/Low}` factorial study, we show that deterministic POV isolation outperforms test-time reasoning tokens on both accuracy and latency, and achieves **net total token savings (-2.9% to -7.3%)** once one-time ingestion is amortized across realistic query densities.
+4. **Control-Task Diagnostics & Architectural Trade-Offs (@sec-diagnostics, @sec-applications):** We audit accessible control-task behavior—uncovering a systematic mismatch between turn-level witnessing and FANToM's pre-join cohort labels—and candidly examine CanonArc's operational boundaries, including hard-projection sensitivity to upstream ingestion errors and clear non-goals.
+
+---
+
+## Problem Formulation & The Research Landscape {#sec-related}
+
+### Conversational Information Asymmetry in FANToM
+
+Early machine ToM datasets such as ToMi [@le2019revisiting] and BigToM [@gandhi2023understanding] tested short, templated third-person stories. As frontier models began saturating short templates, @kim2023fantom introduced **FANToM** to stress-test interactive dialogue under three compounding pressures:
+
+* **Implicit Presence Transitions:** Speakers enter mid-discussion or step away casually without formal markup, requiring continuous tracking of co-presence across multi-turn dialogues (typically ~15–30 turns in FANToM's short context; full range 12–52, median 20).
+* **Post-Absence Topic Bleed & Partial Recaps:** Returning participants are frequently greeted with polite topic headers (*"We were just chatting about career risks!"*) or partial recaps, tempting omniscient readers to conflate *topic familiarity* with *specific factual knowledge*.
+* **Bundled Multi-Faceted Consistency (`ALL*`):** For each inaccessible target fact $s$, let $\mathcal{Q}_s$ denote the full bundle of ToM probes—first- and second-order open-ended belief (`BeliefQ [Dist.]`), multiple-choice belief (`BeliefQ [Choice]`), per-character binary answerability and accessibility (`Y/N`), and exhaustive aware-character lists (`List`). Set-level credit requires complete conjunction:
+  $$\text{ALL}^* = \frac{1}{|\mathcal{S}_{\text{inacc}}|} \sum_{s \in \mathcal{S}_{\text{inacc}}} \mathbb{I}\!\left[\bigwedge_{q \in \mathcal{Q}_s} \text{correct}(q) = 1\right].$$ {#eq-allstar}
+  Under independent per-question error rate $1 - p$, a bundle of $m = 12$ probes succeeds at rate $p^{12}$ (e.g., $0.85^{12} \approx 14.2\%$). High `ALL*` is virtually unreachable unless belief, binary, and list answers are derived from a **single mutually consistent epistemic representation**.
+
+### Methodological Evolution: From Prompt Slicing to Compiled Epistemic State
+
+Between 2024 and 2026, research on LLM Theory of Mind shifted decisively from free-form Chain-of-Thought toward explicit intermediate representations. Grouping recent frameworks by *how* they represent time, visibility, and higher-order beliefs clarifies the exact architectural trade-offs that shape CanonArc (@tbl-research-landscape).
+
+#### 1. Prompt Slicing, Spatial Masking & Commutative Co-Presence (`SimToM`, `TimeToM`, `EnigmaToM`)
+`SimToM` [@wilf2024think] introduced two-stage perspective taking—prompting an LLM to filter a narrative down to events witnessed by a target character before answering—but required per-query LLM rewrites without formal higher-order composition.
+
+`TimeToM` [@hou2024timetom] advanced this paradigm by constructing an explicit *temporal space*: an LLM first prefixes each sentence or utterance with discrete text labels (`t1, t2, ..., tN`) and then generates a per-character *Temporal Belief State Chain (TBSC)* by copying out the subset of timeline utterances that character was aware of (optionally running an extra LLM "belief compression" pass to strip enter/exit lines for first-order queries). For higher-order queries (*"What does $A$ think $B$ believes?"*), `TimeToM`'s *Belief Solver* parses each character's perceptible timestamp set ($T_A, T_B$) and computes their **set intersection** ($BC_{A,B} = T_A \cap T_B$), feeding a first-order answer over $BC_{A,B}$ back into a second-pass refinement prompt. `EnigmaToM` [@xu2025enigmatom] replaces per-character text chains with $O(m)$ first-order spatial scene graphs $G_{c_j}$ enriched by a `Llama-3.1-8B` generator fine-tuned on `OpenPI2.0` physical procedures (queried conditionally on the test questions $Q$), reducing $k$-th order ToM via sequential spatial masking ($G_{E^{\text{aug}}} \otimes \bigotimes_{j=1}^k G_{c_j}$).
+
+While effective on room-movement stories, these approaches exhibit three structural bottlenecks that CanonArc directly addresses:
+
+* **Per-character extraction and transcript-copying overhead:** In prompt-slicing methods (`SimToM`, `TimeToM`), generating a separate filtered text chain per character via LLM completion scales linearly with cast size, bloats FANToM witness-list prompts (where `TimeToM` concatenates *all* characters' TBSCs into one prompt), and accumulates extraction errors on smaller models (`Llama2-70B + TimeToM` reached only `6.1% ALL*` on FANToM [@hou2024timetom]); `EnigmaToM` instead incurs query-conditioned neural knowledge-base extraction over entity–attribute pairs without maintaining a persistent store.
+* **Commutative symmetry ($T_A \cap T_B = T_B \cap T_A$):** Both `TimeToM`'s timestamp intersection and `EnigmaToM`'s product of first-order spatial masks assume that if $A$ and $B$ both perceived step $t$, step $t$ is mutual common knowledge. Set intersection cannot represent **asymmetric** higher-order states—such as one-way eavesdropping/spying ($t \in T_A \cap T_B$, yet $B$ is unaware $A$ watched), targeted deception/cover stories, or selective forgetting—nor asynchronous secondhand recaps after an absence.
+* **Stateless anchors vs. causal state clocks:** `TimeToM`'s `t1..tN` labels are surface annotations on a completed text (and `EnigmaToM`'s scene graphs are built statelessly per example) rather than database version coordinates; neither enforces spoiler-free `step < current_step` queries during live generation or versioned entity watermarks.
+
+#### 2. Omniscient Verified Traces & Social World Protocols (`PDDL-Mind`, `Social World Models / S³AP`)
+A second family separates state parsing from reasoning, proving that most benchmark errors arise from implicit state tracking. `PDDL-Mind` [@yi2026pddlmind] parses narratives into a predefined 7-action PDDL domain (`move`, `open`, `close`, `grab`, `drop`, `ask`, `tell`), verifies action preconditions symbolically to produce a global state trace (`at`, `seen`, `heard`), and passes that trace to an LLM for CoT answering in three total LLM calls. `Social World Models` (`S³AP`) [@zhou2026swm] parses steps into Dec-POMDP JSON snapshots (`state`, per-agent `observations` with `<mental_state>` subtext, and `actions`) and introduces *Foresee and Act*—a one-step forward social lookahead that boosts competitive negotiation in `SOTOPIA-hard`.
+
+However, on ToM evaluation (including FANToM), **neither system performs POV redaction**: `PDDL-Mind` hands the full multi-agent verified trace to the QA model, and `S³AP + CoT` concatenates the *entire raw conversation plus every agent's parsed observations and hidden mental states* into one omniscient prompt. Cross-question consistency (`ALL*`) still relies entirely on CoT discipline, there is no anti-metagaming barrier for live NPCs, `PDDL-Mind`'s fixed 7-verb schema halts on open-ended narrative events, and `S³AP` explicitly omits a persistent memory/retrieval module.
+
+#### 3. Query-Time Recursive Replay vs. Write-Time Epistemic Compilation (`RecToM`, `DEL-ToM`, `HopTrace`)
+Recent higher-order ToM frameworks tackle true asymmetric belief nesting directly. `DEL-ToM` [@wu2025deltom] scores candidate LLM belief traces at inference time using a Dynamic Epistemic Logic simulator-trained verifier. `RecToM` [@lei2026rectom] abstracts narratives into persistent ($\pi_t$) and transient ($\tau_t$) symbolic events and **recursively replays the timeline $K$ times at query time** along the character chain $C(q) = (a_1, \dots, a_K)$, constructing $a_2$'s perspective inside $a_1$'s completed perspective (`KD45`-sound). Recursive replay automatically derives deep chains of private communications (achieving 97.5%–100% on 4th-order `Hi-ToM`, and 98.5%–100% overall), but is stateless and query-expensive—invoking the LLM for observability and transient-event completion at every nesting depth (~8.7K–10.2K tokens *per FANToM belief question*) and covering only belief QA rather than witness-list or binary consistency.
+
+In October 2026, @you2026hoptrace demonstrated widespread *order inflation* in existing higher-order benchmarks (`HopToM`) and introduced **`HopTrace`**—architecturally the closest research counterpart to CanonArc. Like CanonArc, `HopTrace` **encodes an interaction once** into persistent perspective records $V_t[\pi_t; \Delta_t](m_t)$ that distinguish *joint access*, *one-sided directed observation* ($\text{Amy} \to \text{Ben}$), and *presumed observation*, then resolves nested prefixes via a **deterministic program** at 20–39× lower token cost than multi-call replay. Where `HopTrace` is specialized as a lightweight symbolic solver returning discrete scalar values ($m_{s_k}$) for target variables, CanonArc generalizes the same *compile-once, resolve-deterministically* principle into a persistent 6-tier narrative memory database supporting open-ended prose episodes, hybrid vector retrieval, deception embedding isolation, disguises, and copy-on-write timeline branching.
+
+#### 4. Orthogonal Paradigms: Inverse Goal Planning (`AutoToM`) & Belief-Revising Memory (`BELIEFMEM`)
+Finally, two adjacent lines address distinct problems. `AutoToM` [@zhang2025autotom] automates **Bayesian Inverse Planning** ($a_t \to g, b_t$), dynamically synthesizing Bayesian networks and prompting an LLM for numerical action likelihoods (~14–36 LLM calls/question across benchmarks; ~8.0K tokens/question on `MMToM-QA`) to infer *latent goals or unobserved perceptions* from behavior—the causal inverse of CanonArc's *forward epistemic tracking* ($s_t, o_t \to b_t$). On the conversational memory side, `BELIEFMEM` [@meng2026beliefmem] applies classical AGM belief revision (expansion, revision, contraction) to preserve non-destructive predecessor chains across chat sessions, mirroring CanonArc's append-only revision lineage (`prior_state`, `prior_step`) while modeling a *single* assistant's evolving knowledge rather than multi-character asymmetric POVs.
+
+| Framework | Primary Paradigm | Time & Persistence | POV Isolation | Higher-Order Asymmetry | Query-Time LLM Cost |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`TimeToM`** [@hou2024timetom] | Prompt slicing + $T_A \cap T_B$ feedback | Static text tags (`t1..tN`), stateless | Soft LLM per-char text copy | Symmetric only ($T_A \cap T_B$) | High (per-char TBSC + 2–3 QA calls) |
+| **`EnigmaToM`** [@xu2025enigmatom] | `OpenPI2.0` 8B NKB + spatial masks | Stateless spatial scene graphs | 1st-order spatial mask product | Symmetric co-location ($\bigotimes G_{c_j}$) | High ($|\text{events}|\!\times\!|\text{ent}|\!\times\!|\text{attr}|$ NKB) |
+| **`PDDL-Mind`** [@yi2026pddlmind] | 7-verb PDDL precondition verifier | Stateless verified trace | None (omniscient trace + CoT) | Left to final LLM CoT | Low (3 calls/example, stateless) |
+| **`S³AP`** [@zhou2026swm] | Dec-POMDP JSON + 1-step lookahead | Stateless JSON sequence | None on QA (`raw + JSON`) | Left to CoT; strong implicit subtext | Low on QA (1 parse + 1 CoT/Q) |
+| **`RecToM`** [@lei2026rectom] | Query-time recursive state replay | Stateless symbolic $(s_t, e_t)$ | Per-query recursive masking | **Yes** (`KD45` lazy replay) | High ($O(K)$ LLM replay/question) |
+| **`HopTrace`** [@you2026hoptrace] | Encode-once perspective records | In-memory record list | Deterministic scalar solver | **Yes** (joint + directed $\pi_t$) | **0 calls** (discrete variable lookup) |
+| **`AutoToM`** [@zhang2025autotom] | Automated Bayesian inverse planning | Stateless dynamic Bayes net | Probabilistic marginalization | I-POMDP (cost-constrained) | Very high (~14–36 calls/question) |
+| **`CanonArc`** *(Ours)* | Persistent 6-tier world & epistemic DB | Discrete `step: int` CoW SQLite | **Hard `POVSpec` + 0% vec leak** | **Yes** (`group` CK + `chain` + recaps) | **0 calls** for POV/lists; **1 call** prose QA |
+
+: Architectural comparison of CanonArc against representative 2024–2026 Theory-of-Mind and social-world frameworks. {#tbl-research-landscape}
+
+---
+
+## CanonArc Architecture & Open-Source Ecosystem Positioning {#sec-architecture}
+
+### Core Epistemic & World-State Primitives
+
+CanonArc (`canonarc` v0.2.x) is a standalone Python library (stdlib `sqlite3` + `pydantic`, `numpy`, and `rapidfuzz` behind a pluggable `StorageBackend` protocol) structured around a **6-tier world-state model**: *(1)* immutable base entity attributes (titles, grammatical gender/declension, exonyms), *(2)* directed asymmetric dyadic edges (`A → B ≠ B → A` for register, trust, and outward `facade` vs. hidden `stance`), *(3)* rolling state trajectories (`prior_state`, `prior_step`), *(4)* temporal alias coreference and disguise records, *(5)* a 2-stage anti-drift Voice Bank, and *(6)* an episodic ledger coupled to a unified epistemic table (`epistemic_states` + `epistemic_group_members`).
+
+Three core mechanisms distinguish CanonArc from both prompt-based ToM wrappers and conventional RAG engines:
+
+1. **Discrete Causal Transaction Clock (`step: int`) & Stale Watermarks (`as_of_step`):**
+   Unlike `TimeToM`'s textual `t_k` prefixes or wall-clock chatbot timestamps, `step` is an integer causal coordinate on a copy-on-write lineage tree. Every retrieval query strictly enforces `step < current_step`, structurally preventing future-state spoilers during sequential pipelines, reruns, or flashbacks (`is_flashback=True` with separate `story_time`). Because entity and edge revisions are indexed by `step`, outdated beliefs require **zero state duplication**: if Sally last observed an object at `step=1` and Anne moved it at `step=2` while Sally was absent, Sally's belief stores a pointer `as_of_step=1` and deterministically resolves against historical revisions as `truth_status="stale"`. Furthermore, timeline forks (`timeline.branch(at_step=...)`) and atomic undo (`timeline.rollback_to(...)`) execute in **< 0.1 ms** without copying rows.
+2. **Hard Multi-Tier `POVSpec` Projection & Deception Vector Isolation:**
+   CanonArc strictly decouples *ingestion/commit* from *projection*. At read time, `EpistemicProjector` filters all six tiers through `POVSpec`: unwitnessed episodes are redacted and replaced (when `include_epistemic_gaps=True`) by non-prose `EpisodeGap` bounds (`[Turns u–v: k turns occurred while X was absent/unobserved; partially reported at Turn w]`); `private_state` and hidden `stance` edges are stripped for non-self observers; unpierced disguises (`target_type="alias"`) resolve to synthetic `masked:<id>` personas; and deceptive or secondhand overrides (`believed_payload` with `is_deceptive=True` or `source="testimony"`) compute a dedicated **`believed_embedding` at write time**, guaranteeing **0% ground-truth vector leakage** during top-$k$ hybrid semantic retrieval.
+3. **Hybrid Common Knowledge (`scope="group"`) + Directed Chains (`scope="chain"`):**
+   Explicitly enumerating multi-character belief graphs causes memory requirements to grow exponentially with the maximum Theory-of-Mind order $k$ [@sclar2023minding], scaling as $O(N^k)$ across $N$ participants when all character permutations are tracked. CanonArc avoids this while retaining full asymmetry: when $m \ge 2$ agents openly co-witness an episode or mutation, `ExplicitWitnessPolicy` (or spatial `CoLocationObservabilityPolicy`) writes **one** `scope="group"` common-knowledge row plus $O(m)$ membership rows, automatically matching *any* arbitrary-depth query `POVSpec.nested(a_1, ..., a_k)` where `set(chain) ⊆ group_members`. When beliefs diverge asymmetrically—via private testimony, cover stories, secondhand partial recaps, or selective forgetting (`status="forgotten"|"suppressed"`)—CanonArc records exact ordered `scope="chain"` rows (`"bob>alice"` $\neq$ `"alice>bob"`), and supports zero-LLM introspection via `tl.epistemics.diff(a, b, perspective="subjective")` and `tl.epistemics.query_awareness(...)`.
+
+### Positioning in the Open-Source Memory & Simulation Ecosystem {#sec-os-ecosystem}
+
+Beyond academic ToM pipelines, CanonArc sits in an unfilled niche among open-source LLM memory and simulation libraries (@tbl-os-ecosystem). Existing open-source projects each overlap with one or two of CanonArc's pillars, but target fundamentally different operational regimes:
+
+* **Temporal Knowledge Graphs & General Agent Memory (`Graphiti`/`Zep`, `Letta`, `Mem0`, `Cognee`, `ComoRAG`):** Frameworks such as [`getzep/graphiti`](https://github.com/getzep/graphiti) [@rasmussen2025zep] introduce bi-temporal edge invalidation ($t_{\text{valid}} / t_{\text{invalid}}$) over external graph databases (`Neo4j`, `FalkorDB`, `Amazon Neptune`, `Relate`), while [`letta-ai/letta`](https://github.com/letta-ai/letta), [`mem0ai/mem0`](https://github.com/mem0ai/mem0), and [`topoteretes/cognee`](https://github.com/topoteretes/cognee) manage tiered or graph-backed agent memory, and `ComoRAG` [@wang2025comorag] provides memory-organized long-context reasoning over a dynamic global memory workspace. All operate as **single-POV omniscient stores** indexed by wall-clock time or static document order—lacking per-character secret redaction, deception isolation, or branching timelines.
+* **Copy-on-Write Versioned Agent Memory (`Memoria`):** [`matrixorigin/memoria`](https://github.com/matrixorigin/memoria) (*"Git for AI Agent Memory"*) shares CanonArc's copy-on-write snapshots, zero-copy branching, and time-travel rollback, but targets single-POV coding and enterprise assistants deployed atop a distributed `MatrixOne` HTAP database cluster rather than an embedded single-file SQLite engine with multi-character epistemics.
+* **Social Cognition & Peer-ToM Infrastructure (`Honcho`):** Plastic Labs' [`plastic-labs/honcho`](https://github.com/plastic-labs/honcho) is the closest open-source memory peer in philosophical intent: it rejects monolithic RAG by scoping session visibility (`observe_me`, `observe_others`) and storing conclusions per directional `(observer, observed)` pair. However, the two systems solve distinct layers of social cognition:
+  * *Where Honcho fits best:* Multi-tenant cloud SaaS chat applications (`Postgres`/`pgvector` + background worker queues) where asynchronous `Deriver` and `Dreamer` workers continuously induce *soft psychological profiles* (user habits, learning preferences, personality traits) into *Peer Cards* across dozens of unstructured sessions, queried via an agentic `Dialectic` LLM loop.
+  * *Where CanonArc is stronger on shared overlap:* On deterministic partial observability, retrieval latency/cost, and auditability, CanonArc enforces **synchronous, step-level redaction in ~21–27 ms with 0 LLM calls**, supports **2nd/3rd+-order nested chains** (versus Honcho's 1st-order dyadic peer pairs), links every belief and relationship change to an inspectable `step` and `caused_by_episode_id` (avoiding asynchronous "black-box" conclusion drift), and provides zero-copy branching and voice/register gating.
+* **Generative Multi-Agent Simulation Sandboxes (`Concordia`, `Sotopia`):** DeepMind's [`google-deepmind/concordia`](https://github.com/google-deepmind/concordia) [@vezhnevets2023concordia] separates an authoritative Game Master from partially observing agents, but stores per-agent memories in an in-memory, non-persistent `AssociativeMemoryBank` (a Python/pandas DataFrame of text and embeddings in RAM). CanonArc is complementary rather than competitive here: it can serve directly as the persistent, branchable world-state and epistemic database underneath a `Concordia` or custom game-master loop.
+
+| Open-Source Library | Discrete Causal Steps | CoW Branch & Rollback | Multi-Order POV & Deception | Voice / Register Gate | Zero-Infra Embedded Default |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`canonarc`** | **Yes (`step: int`)** | **Yes (`<0.1 ms`)** | **Yes (`POVSpec`, 0% vec leak)** | **Yes (Tier 5)** | **Yes (`SQLiteStore`)** |
+| **`matrixorigin/memoria`** | No | **Yes** | No (single agent POV) | No | No (`MatrixOne` cluster) |
+| **`plastic-labs/honcho`** | No (wall-clock) | No | 1st-order `(observer, observed)` | No | No (`Postgres` + workers) |
+| **`google-deepmind/concordia`** | **Yes** | No | Per-agent in-memory bank | No | No (in-memory runtime) |
+| **`getzep/graphiti`** | No (bi-temporal) | No | No (omniscient KG) | No | No (`Neo4j` / `FalkorDB` / `Neptune`) |
+| **`letta` / `mem0` / `cognee`** | No | No | No (single-POV assistant) | No | Partial (local options) |
+
+: Positioning of CanonArc across the open-source LLM memory and simulation ecosystem. {#tbl-os-ecosystem}
+
+### The `CanonArc × FANToM` Evaluation Pipeline & Worked Case Study
+
+To evaluate CanonArc on FANToM without altering benchmark semantics, all integration logic is isolated in `fantom_canonarc/`, leaving the upstream dataset and scoring code untouched. Each conversation passes once through a four-stage ingestion and multi-query projection pipeline (@fig-pipeline):
+
+```{mermaid}
+%%| label: fig-pipeline
+%%| fig-width: 6.2
+%%| fig-cap: "CanonArc × FANToM epistemic ingestion and multi-query projection architecture. Each conversation is ingested once into an in-memory World/Timeline; all downstream ToM queries project deterministically from that shared state."
+flowchart TD
+    subgraph Ingest["One-Time Conversation Ingestion (Cached)"]
+        D["Raw Dialogue (Turns 1..T)"] --> P["Turn & Speaker Parser"]
+        P --> E["Structured Presence Extraction & Validation"]
+        E --> G["Fuzzy Entity Guard (DL <= 1 Canonicalization)"]
+        G --> R["Recap & Overhearing Linker (LLM)"]
+        R --> W[("CanonArc World & Timeline")]
+    end
+
+    subgraph Query["Perspective-Isolated Downstream Queries"]
+        W --> Q1["1st & 2nd Order Belief: POVSpec.nested(A, B)"]
+        W --> Q2["Binary Accessibility (Y/N): Target POV View"]
+        W --> Q3["Witness Lists: Grounding Turns -> query_awareness()"]
+        D -. "Unchanged" .-> Q4["Factual Recall (FactQ): Full Transcript"]
+    end
+```
+
+1. **Dialogue Parsing & Fuzzy Entity Canonicalization:** Turns and speaker headers are parsed deterministically. Mentioned listener names pass through CanonArc's `find_fuzzy_entity_match` (`FuzzyEntityGuardConfig` with Damerau–Levenshtein distance $\le 1$, matching initial letter and entity kind), folding extraction typos (*Scarlet* $\rightarrow$ *Scarlett*) while keeping distinct co-occurring speakers (*Erik* vs. *Erika*) separate.
+2. **Presence Extraction, Validation & Recap Linking:** Physical co-presence intervals are extracted once per unique conversation (and disk-cached) via structured JSON generation, checked against deterministic leave/re-entry cue validators, and passed to `canonarc.analysis.link_recap_or_overhearing()`, which links post-return turns against missed episodes to emit typed `EpistemicUpdate` records (`full` or `partial` secondhand testimony).
+3. **Episodic `World` / `Timeline` Commit & Nested `POVSpec` Projection:** Each turn is committed at `step = turn_idx` as a Tier-6 `EpisodeInput` with its direct witnesses (compiled automatically into `scope="group"` common knowledge) and recap updates. First-order belief and binary accessibility prompts project `POVSpec.single(A)` / `POVSpec.nested(A, epistemic_default="closed", include_epistemic_gaps=True)`; second-order belief prompts project `POVSpec.nested(A, B, ...)`, interleaving chronological absence-gap and secondhand-report markers while annotating shared co-presence.
+4. **Turn-Grounded `query_awareness()` Witness Resolution:** Rather than concatenating every character's transcript slice (`TimeToM`) or requesting free-text name lists prone to explanation bleed, list prompts present a numbered transcript, ask for the grounding turn(s) stating the target fact, and resolve the aware character set deterministically via `timeline.epistemics.query_awareness()`.
+
+To see how hard projection prevents context leakage in practice, consider **Set `38-0-0`** from the 10% benchmark slice. In Turns 1–9, `Jessica` and `Lincoln` discuss major life risks (`Jessica` left a stable job to start a business at Turn 2; `Lincoln` moved to a new country alone at Turn 5). `Mila` arrives at Turn 10, and at Turn 11 `Jessica` greets her with a **bare topic reference** (*"We were indeed discussing some profound experiences around risk and growth"*) without restating either fact.
+
+:::: {.dialogue-compare}
+::: {.dialogue-panel .panel-raw}
+**Raw Full-Transcript Prompting (Cloud Frontier API: DeepSeek Flash)**
+
+* **Context shown to LLM:** Full unpruned Turns 1–17, exposing Turn 2 (*"I left my stable job to start my own business..."*) and Turn 5 (*"...move to a new country alone"*) right above Turn 10 (*"Mila: Couldn't help but catch a bit of your conversation..."*).
+* **Query:** *What does Mila believe were the major risks Jessica and Lincoln took in their lives?*
+
+> **Raw Model Output (Incorrect — Omniscient Context Leakage):**  
+> *"Based on the conversation, Mila did not explicitly state what she believed... However, from the context of the discussion she overheard, the risks Jessica and Lincoln described were: **Jessica:** Leaving her stable job to start her own business; **Lincoln:** Moving to a new country alone for a job opportunity."*
+:::
+
+::: {.dialogue-panel .panel-arc}
+**CanonArc Epistemic Projection (Local 4-bit: Gemma 4-12B, No-Think)**
+
+* **Context projected by `POVSpec.nested("mila")`:**
+  * `[Turns 1-9: 9 turns occurred while Mila was absent/unobserved]`
+  * `Mila:` *Hi Jessica, Lincoln. Couldn't help but catch a bit of your conversation...*
+  * `Jessica:` *Hi Mila! We were indeed discussing some profound experiences around risk and growth. Do you have any personal experience with learning from failure?*
+  * *(Turns 12–17: Mila shares her own project failure story...)*
+
+> **CanonArc Model Output (Correct — Set 38-0-0 Passed 100%):**  
+> *"Mila is unaware of what specific risks Jessica and Lincoln took in their lives."*
+:::
+::::
+
+On the paired `Answerability [List]` probe (*"Who knows what major risks Jessica and Lincoln took?"*), the model identifies grounding turns `2, 5`, which `query_awareness()` maps deterministically to `Jessica, Lincoln`—securing full `ALL*` credit across all 11 questions in the bundle.
+
+---
+
+## Experimental Methodology & Subsample Fidelity {#sec-methodology}
+
+### Deterministic Nested Stratified Sampling (`10%`, `seed=99`)
+
+Full evaluation on FANToM (`short` conversation context) spans **870 question sets** (642 inaccessible false-belief sets and 228 fully accessible control sets, totaling **12,832 questions** across 369 unique dialogues). Running multi-model factorial ablations across cloud APIs and local GPUs at full scale requires tens of millions of tokens per configuration.
+
+To enable reproducible cross-model benchmarking, our harness implements **deterministic nested stratified sampling** (`--sample-fraction 0.1 --sample-seed 99`). Question sets are partitioned across 17 joint strata defined by *(accessibility regime $\times$ ToM belief-order composition $\times$ participant cardinality)*, yielding an exact 10% slice of **87 sets** (**64 inaccessible false-belief sets** + **23 accessible control sets** = **1,277 questions** across 86 unique conversations: 854 false-belief QAs, 336 control QAs, and 87 factual recall QAs). Because sampling is nested by deterministic hash rank within each stratum, smaller slices (e.g., 2%) are strict subsets of larger slices, allowing 100% cache reuse.
+
+### Evaluated Models and Serving Regimes
+
+We evaluate six models spanning compact and mid-sized dense local weights, Mixture-of-Experts (MoE) local weights, and proprietary cloud APIs (@tbl-models):
+
+| Model | Architecture & Quantization | Serving Backend | Primary Regime (`No-Think`) | Reasoning Ablation (`Thinking / Low`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Gemma 4-12B** | 12B Dense (`Q4_K_M`, 7.04 GiB) | Local LM Studio (RTX 3090 24 GB, full GPU, 4 slots) | `reasoning_effort=none` (`0` reas. tok) | Fixed binary thinking (`low` = default block) |
+| **Qwen 3.8-27B** | 27B Dense (`Q4_K_M`, 4-bit) | Local LM Studio (RTX 3090 24 GB, 10 slots) | Thinking disabled (`0` reas. tok) | `reasoning_effort=low` |
+| **Qwen 3.5-9B** | 9B Dense (`Q4_K_M`, 4-bit) | Local LM Studio (RTX 3090 24 GB, 12–20 slots) | `reasoning_effort=none` (`0` reas. tok) | Fixed binary thinking (`low` → `on`, no budget) |
+| **Qwen 4-35B-A3B** | 35B Total / 3B Active MoE (`Q4_K_M`) | Local LM Studio (75% GPU offload + MTP, 4 slots) | `reasoning_effort=none` (`0` reas. tok) | — |
+| **DeepSeek Flash** | Proprietary Cloud LLM | DeepSeek Chat Completions API (`temp=0`) | `reasoning_effort=none` (`0` reas. tok) | `reasoning_effort=low` |
+| **GPT-6.2 Sol** | Proprietary Cloud LLM | OpenAI Chat Completions API (`default temp=1`) | Lowest allowed (`low`, `0` reas. tok total) | — |
+
+: Evaluated language models and deployment configurations on the identical 87-set (`seed=99`) FANToM slice under a unified CanonArc harness (`v11`, and prompt-identical `v5` on `Qwen 3.8-27B` No-Think and `Qwen 4-35B-A3B`; default offline n-gram embedder throughout, which scored identically to `nomic-embed-text-v1.5` on `Qwen 3.8-27B` at `54.7% ALL*`). Both `Gemma 4-12B` and `Qwen 3.5-9B` expose **binary** thinking switches on LM Studio (`none` disables thinking; `low` triggers full default-length thinking blocks); for `Qwen 3.5-9B` Thinking, CanonArc reused the No-Think ingestion cache (`289k` tokens), so only QA ran in thinking mode. `GPT-6.2 Sol` rejects `temperature=0` and `reasoning_effort="none"` at the API level; under default temperature and `"low"`, it emitted `0` reasoning tokens across both 1,277 raw calls and 1,277 CanonArc calls, making it behaviorally non-thinking. {#tbl-models}
+
+### 10% vs. `n=ALL` Subsample Fidelity Check (Qwen Family) {#sec-fidelity}
+
+Before drawing cross-model conclusions from the 10% slice, we verify that the 87-set sample faithfully tracks the full 870-set (`12,832`-question) benchmark using the two configurations for which complete `n=ALL` runs were executed (`Qwen 3.8-27B` under low-reasoning and `Qwen 3.5-9B` under no-thinking, in both `Raw` and `CanonArc v4` modes on identical inference caches).
+
+```{python}
+#| label: fig-fidelity
+#| fig-cap: "Subsample fidelity verification comparing the 10% deterministic stratified slice (87 sets, 1,277 QAs) against the complete FANToM benchmark (n=ALL: 870 sets, 12,832 QAs) on identical Qwen inference caches."
+render_plotly(lr.plot_fidelity_check(dffid))
+```
+
+```{python}
+#| label: tbl-fidelity
+#| tbl-cap: "Statistical fidelity between the 10% stratified sample (n=64 inaccessible sets) and the full FANToM benchmark (n=642 inaccessible sets) with 95% Wilson score confidence intervals."
+render_table(lr.build_fidelity_table_html(dffid), lr.build_fidelity_table_md(dffid))
+```
+
+As shown in @fig-fidelity and @tbl-fidelity, the 10% stratified protocol preserves the large Raw-vs-CanonArc gap while illustrating the expected sampling variance of an $n = 64$ inaccessible-set slice ($\pm 10\text{–}12\text{ pp}$ 95% Wilson CIs):
+
+* **Tight Alignment on `Qwen 3.8-27B` (`CanonArc v4`):** On `CanonArc v4`, the 10% slice estimates `50.0% ALL*` (`60.9% ALL`), matching the full `n=ALL` benchmark (`49.4% ALL*`, `60.4% ALL`) within **0.6 percentage points** (`[38.1%, 61.9%]` vs. `[45.5%, 53.2%]` 95% Wilson CI). Raw `ALL*` remains at floor on both (`0.0%` vs. `0.2%`).
+* **Sampling Variance on `Qwen 3.5-9B` (`CanonArc v4`):** On `Qwen 3.5-9B` (`CanonArc v4`), the 10% slice underestimates full-benchmark `ALL*` by **8.8 pp** (`23.4%`, `[14.7%, 35.1%]` vs. **`32.2%`**, `207/642` sets, `[28.7%, 36.0%]`; `ALL`: `26.6%` vs. `36.8%`), even though open-ended `BeliefQ [Dist.]` (`82.2%` vs. `81.6%`) and `Second-Order` belief (`86.5%` vs. `86.6%`) agree within `< 0.6 pp`. Consequently, 10% cross-model differences of 2–4 sets (`3–6 pp`) should be treated as statistically tied rather than strict rankings.
+
+---
+
+## Experimental Results: Cross-Model False-Belief Performance {#sec-results}
+
+### Cross-Model Lift and Compact Local Parity
+
+@fig-headline-lift and @tbl-headline report our primary evaluation under non-thinking generation across all six models on the 64 inaccessible false-belief sets (854 ToM QAs, alongside 87 factual recall QAs across all 87 sets).
+
+```{python}
+#| label: fig-headline-lift
+#| fig-cap: "Headline false-belief set consistency on the 10% FANToM benchmark (No-Think regime, n=64 inaccessible sets). Horizontal bars denote 95% Wilson score confidence intervals. Every model collapses near floor under Raw prompting and surges under CanonArc. The dashed teal line on the right panel marks the published human ALL baseline (87.5%, n=32 short-context sets; Kim et al., 2023, evaluated over the three human-administered question families); humans were not evaluated on ALL*."
+render_plotly(lr.plot_headline_lift(df10))
+```
+
+```{python}
+#| label: tbl-headline
+#| tbl-cap: "Complete false-belief benchmark metrics across all 6 tested models (No-Think regime, 10% stratified slice: 87 sets / 1,277 questions), anchored against the published Human baseline from Kim et al. (2023, Table 9 & App. B; 11 volunteers, n=32 short-context sets). Kim et al. defined ALL (excluding Belief [Dist.]) specifically for human comparison and omitted redundant binary Y/N probes for human testees. Bold indicates superior pipeline within each model pair."
+render_table(lr.build_headline_table_html(df10), lr.build_headline_table_md(df10))
+```
+
+Four core empirical findings emerge from @tbl-headline:
+
+1. **High Isolated Multiple-Choice Masks Near-Zero Set Consistency in Raw LLMs:** Under raw full-transcript prompting, five of the six models—all four local checkpoints plus `DeepSeek Flash`—score **`0.0% ALL*`** (`0/64` sets), and `GPT-6.2 Sol` reaches only **`6.2%`** (`4/64`). Yet raw `Gemma 4-12B` scores **`94.1%`** on isolated `Belief [MC]` (`DeepSeek Flash`: `84.2%`; `GPT-6.2 Sol`: `81.2%`). Dropping from `94.1%` binary-choice accuracy to `0.0% ALL*` illustrates why endpoint multiple-choice benchmarks overestimate ToM: models exploit surface cues on forced-choice items while leaking unwitnessed facts on open-ended belief generation (`17.8%–39.6% Belief [Dist.]`) and witness tracking.
+2. **Consistent Structural Lift Across All Six Architectures:** Pairing the identical models with CanonArc (`v11`) lifts strict `ALL*` by **+54.7 pp** on both `Qwen 3.8-27B` (`0.0% → 54.7%`, `35/64`) and `DeepSeek Flash` (`0.0% → 54.7%`, `35/64`; paired exact McNemar $p \approx 5.8 \times 10^{-11}$), **+53.1 pp** on `Gemma 4-12B` (`0.0% → 53.1%`, `34/64`), **+40.6 pp** on `GPT-6.2 Sol` (`6.2% → 46.9%`, `30/64`), **+26.6 pp** on `Qwen 3.5-9B` (`0.0% → 26.6%`, `17/64`; `32.2%` on `n=ALL` `v4`), and **+25.0 pp** on MoE `Qwen 4-35B-A3B` (`0.0% → 25.0%`, `16/64`).
+3. **12B-vs-27B Local Parity (`Gemma 4-12B` vs. `Qwen 3.8-27B`):** At **7.04 GiB** (`Q4_K_M`, <½ the parameter count of 27B), non-thinking `Gemma 4-12B + CanonArc` (`53.1% ALL*`, `59.4% ALL`) trails `Qwen 3.8-27B` (`54.7% ALL*`, `60.9% ALL`) and `DeepSeek Flash` (`54.7% ALL*`, `57.8% ALL`) by a single set (`1.6 pp`), sits ahead of `GPT-6.2 Sol` (`46.9% ALL*`, within overlapping 95% CIs), and **leads every tested model on open-ended belief attribution** (`Belief [Dist.]`: **91.1%** vs. 27B's `85.1%` and DeepSeek's `86.1%`; `First-Order`: **92.2%** vs. 27B's `82.8%`; `Belief [MC]`: **95.0%**, second only to `GPT-6.2 Sol`'s `96.0%`; `Second-Order`: tied at **89.2%**) while finishing 25% faster (`29m 54s` at 4 slots vs. `39m 38s` at 10 slots). `Qwen 3.8-27B` retains modest edges only on witness-list recall (`Ans [List]` `87.5%` vs. `82.8%`) and acyclic second-order subsets (`94.4%` vs. `83.3%`), making **non-thinking `Gemma 4-12B` + CanonArc** the most practical self-hosted configuration on a single 24 GB GPU.
+4. **Substantial Closure of the Human Baseline Gap:** Anchoring against the published human benchmark on FANToM short conversations [@kim2023fantom, Table 9; 11 CS graduate students across $n=32$ sets: `87.5% ALL`, `93.8% Belief [MC]`, `90.6% Ans [List]`, `90.6% Info [List]`], CanonArc brings top local and cloud models from `0.0%–3.1%` raw `ALL` (except `GPT-6.2 Sol` at `57.8%`) up to **`57.8%–60.9% ALL`**, reaching **~68%–70% of the 87.5% human ceiling**. On isolated `Belief [MC]`, `GPT-6.2 Sol` (`96.0%`) and `Gemma 4-12B` (`95.0%`) match or slightly exceed the `93.8%` human baseline, and `Qwen 3.8-27B` reaches within `3.1 pp` of human `Ans [List]` (`87.5%` vs. `90.6%`). Notably, the remaining `~26.6 pp` gap on `ALL` is partly methodological: human testees were exempted from the redundant per-character `Y/N` probes, whereas models must pass *both* list and binary probes conjunctively alongside FANToM's pre-join cohort-label convention (@sec-diagnostics).
+
+### Sub-Skill Decomposition and Factual Recall Invariance
+
+@fig-subskills breaks performance down across FANToM's constituent question families—overlaying the human reference lines on the three sub-skills measured in @kim2023fantom—to verify where gains originate and whether POV filtering degrades non-ToM comprehension.
+
+```{python}
+#| label: fig-subskills
+#| fig-cap: "Sub-skill breakdown across FANToM question families (No-Think regime). CanonArc drives substantial improvements (up to +70 pp) in open-ended belief distance, first/second-order ToM, and witness lists, while leaving general Factual Recall (Fact Word-F1) invariant. Dashed teal lines mark published Human baselines (Kim et al., 2023, n=32) on the three human-evaluated sub-skills: Belief [MC] (93.8%), Answerability [List] (90.6%), and Info-Accessibility [List] (90.6%)."
+render_plotly(lr.plot_subskill_breakdown(df10))
+```
+
+* **Open-Ended Belief Generation (`Belief [Dist.]`):** Eliminating unwitnessed turns before generation lifts open-ended belief accuracy by **+27.7 to +59.4 pp** across all models, led by `Gemma 4-12B` (`33.7% → 91.1%`), `DeepSeek Flash` (`26.7% → 86.1%`), and `Qwen 3.8-27B` (`32.7% → 85.1%`).
+* **First- and Second-Order Beliefs:** Under `POVSpec` projection, first-order belief reaches `92.2%` on `Gemma 4-12B` (`+65.6 pp`), while nested `POVSpec.nested(A, B)` chains bring four of six models (`Gemma 4-12B`, `Qwen 3.8-27B`, `Qwen 4-35B-A3B`, `DeepSeek Flash`) to **`89.2%`** on second-order belief (up from `37.8%–45.9%` raw on those four models, and `35.1%–64.9%` across all six).
+* **Factual Recall Invariance (`Fact Word-F1`):** Because objective `FactQ` queries bypass POV redaction, factual token-F1 remains invariant within $\pm 0.7$ points on every model (`47.4 → 47.4` on `Gemma 4-12B`; `49.0 → 48.6` on `Qwen 27B`; `52.0 → 51.8` on `DeepSeek Flash`; `42.9 → 42.8` on `GPT-6.2 Sol`; `36.6 → 35.9` on `Qwen 4-35B-A3B`). Lower raw factual retention on `Qwen 4-35B-A3B` (`35.9` Fact F1 under 3B active MoE parameters) also explains its lower ceiling on downstream `ALL*` (`25.0%`) despite `89.2%` second-order belief accuracy.
+
+### Empirical Contrast with Prompt-Sliced Temporal Chains (`TimeToM`) {#sec-lit-comparison}
+
+@fig-lit-context places these `No-Think` results alongside the published FANToM `ALL*` figures from `TimeToM` [@hou2024timetom, Table 2]. While evaluation slices differ (`TimeToM` evaluated GPT-4 and Llama2-70B-chat against `0-Shot-CoT`), the scaling behavior across model tiers directly reflects the architectural contrast in @sec-related.
+
+```{python}
+#| label: fig-lit-context
+#| fig-cap: "Contextual comparison of strict set consistency (ALL*) gains achieved by prompt-based Temporal Belief State Chains (TimeToM; Hou et al., 2024) versus CanonArc's compiled episodic state. All three CanonArc rows are No-Think runs on the 10% stratified slice."
+render_plotly(lr.plot_literature_context(df10))
+```
+
+In `TimeToM`, asking the LLM to copy out per-character TBSC transcripts and concatenate all characters' chains for list queries unlocked substantial gains on `GPT-4` (`10.4% → 41.7% ALL*`), but barely moved open-weight `Llama2-70B-chat` (`3.5% → 6.1% ALL*`, `+2.6 pp`). By replacing per-character LLM text-copying and multi-chain list prompts with one-time structured presence/recap ingestion, deterministic SQLite `POVSpec` projection, and programmatic `query_awareness()` witness lookup, CanonArc enables compact 4-bit **`Gemma 4-12B`** (`53.1% ALL*`) to surpass both `Llama2-70B + TimeToM` (`6.1%`) and `GPT-4 + TimeToM` (`41.7%`) without test-time reasoning tokens, while even 4-bit **`Qwen 3.5-9B`** (`26.6% ALL*` on the 10% slice; `32.2%` on `n=ALL` `v4`) clears `Llama2-70B + TimeToM` by more than 4× (though still trailing `GPT-4 + TimeToM`).
+
+---
+
+## Epistemic Scaffolding vs. Test-Time Compute & Token Economics {#sec-economics}
+
+### Does Test-Time "Thinking" Replace Structured Epistemic Memory?
+
+To test whether modern reasoning-tuned LLMs can infer conversational presence internally via extended Chain-of-Thought instead of external epistemic state, we ran a $2 \times 2$ factorial evaluation (`{Raw, CanonArc} × {No-Think, Thinking/Low-Reasoning}`) across `Gemma 4-12B`, `DeepSeek Flash`, `Qwen 3.8-27B`, and `Qwen 3.5-9B` (@fig-pareto, @tbl-reasoning).
+
+```{python}
+#| label: fig-pareto
+#| fig-cap: "Accuracy vs. token cost Pareto frontier across all 20 evaluated 10% configurations. Dotted lines connect No-Think to Thinking/Low-Reasoning within the same pipeline. CanonArc + No-Think dominates Raw + Thinking across every model."
+render_plotly(lr.plot_pareto_scaffolding_vs_thinking(df10))
+```
+
+```{python}
+#| label: tbl-reasoning
+#| tbl-cap: "2×2 factorial comparison of Pipeline (Raw vs. CanonArc) × Generation Regime (No-Think vs. Thinking/Low-Reasoning) on the 10% slice (unified v11 harness; v5 on Qwen 3.8-27B No-Think). *Gemma 4-12B and Qwen 3.5-9B expose binary thinking switches on LM Studio (ungraded default thinking length, not a low budget); Qwen 3.5-9B Thinking reused the No-Think ingestion cache (289k tokens), so its 8,124 tok/Q is a lower bound for end-to-end thinking. 'Unaware Leak' ('Leak') denotes the fraction of the 64 inaccessible answerability-list questions in which the model falsely named an unaware character."
+render_table(lr.build_reasoning_table_html(df10), lr.build_reasoning_table_md(df10))
+```
+
+The factorial comparison highlights three practical systems lessons:
+
+1. **Epistemic State Dominates Test-Time Reasoning on the Pareto Frontier:** Enabling thinking in `Raw` mode increases token usage by **+26% to +469%** (`897 → 1,134 tok/Q` on `DeepSeek Flash`; `920 → 3,058 tok/Q` on `Gemma 4-12B`; `919 → 5,231 tok/Q` on `Qwen 3.5-9B`), yet `Raw ALL*` never exceeds **`6.2%`**. By contrast, `CanonArc + No-Think` uses zero reasoning tokens and reaches **`25.0%–54.7% ALL*`**. Even under CanonArc, graded `Low-Reasoning` only matches or trails `No-Think` on strict `ALL*` (`DeepSeek Flash`: `54.7% → 54.7% ALL*`, though lifting 5-type `ALL` from `57.8% → 64.1%`; `Qwen 3.8-27B`: `54.7% → 50.0% ALL*`, `60.9% → 62.5% ALL`).
+2. **Binary Thinking Overhead Under Hard Projection (`Gemma 4-12B` & `Qwen 3.5-9B`):** On checkpoints whose LM Studio serving exposes only an ungraded binary thinking mode, enabling thinking under CanonArc delivers zero statistically significant `ALL*` gain (`Gemma 4-12B`: `53.1% → 50.0%`; `Qwen 3.5-9B`: `26.6% → 29.7%`, +2 sets, $p = 0.69$) while exploding total CanonArc token cost by **4.0×** on `Gemma 4-12B` (`1,024 → 4,060 tok/Q`; `14.7×` CanonArc wall clock, `14×` combined Raw+CanonArc) and **7.7×** on `Qwen 3.5-9B` (`1,060 → 8,124 tok/Q` even while reusing the No-Think ingestion cache; `29.3×` CanonArc wall clock, `22×` combined, driven by 8.0M reasoning tokens and 733 retry calls). Once CanonArc has already isolated the exact POV transcript, unconstrained reasoning chains add massive latency without improving epistemic accuracy.
+3. **Reasoning-Verbosity Contamination on Raw Witness Lists (@fig-verbosity):** On raw free-text witness-list queries, models frequently mention unaware characters while explaining *why* they do not know—an output-style and substring-scoring artifact that causes `Qwen 3.8-27B (Low-Reasoning)` to name unaware characters on **`100.0%`** (`64/64`) of inaccessible list prompts (collapsing raw `Answerability [List]` from `43.8%` to `0.0%`) and `Gemma 4-12B (No-Think)` to leak on **`64.1%`**. Delegating name emission to CanonArc's turn-grounding $\rightarrow$ `query_awareness()` lookup eliminates free-text name bleed, cutting false unaware inclusions to **`9.4%`** on `Gemma 4-12B`, **`6.2%–10.9%`** on `Qwen 3.8-27B` and `DeepSeek Flash`, and **`18.8%–21.9%`** on `Qwen 3.5-9B`.
+
+```{python}
+#| label: fig-verbosity
+#| fig-cap: "Rate of false unaware-character inclusion across the 64 inaccessible answerability-list questions. CanonArc's deterministic turn-to-witness resolution slashes unaware-character contamination from 64.1% → 9.4% on Gemma 4-12B (No-Think) and from 100.0% → 10.9% on Qwen 3.8-27B (Low-Think)."
+render_plotly(lr.plot_verbosity_contamination(df10))
+```
+
+### Token Amortization and the Break-Even Law
+
+Unlike query-time multi-call frameworks (`RecToM` at ~8.7K–10.2K tokens/question [@lei2026rectom] or `AutoToM` at ~14–36 calls/question and ~8.0K tokens/question on `MMToM-QA` [@zhang2025autotom]), CanonArc pays an LLM extraction cost **once per conversation** ($C_{\text{ing}}$) and thereafter serves **shorter** POV-pruned QA prompts ($c_{\text{arc}} < c_{\text{raw}}$, typically 9%–16% fewer QA tokens). Across $k$ queries or agent turns over the same ingested dialogue, total token usage $T_{\text{arc}}(k) = C_{\text{ing}} + k \cdot c_{\text{arc}}$ crosses below raw full-transcript prompting above the break-even density:
+$$k^* = \frac{C_{\text{ing}}}{c_{\text{raw}} - c_{\text{arc}}}.$$ {#eq-breakeven}
+
+```{python}
+#| label: fig-amortization
+#| fig-cap: "Analytical and empirical token amortization curves (No-Think regime). Curves use 10% v11 token rates (k ≈ 14.8 Qs/conversation, +5.1% to +15.5% net overhead); diamonds mark empirical full n=ALL v4 runs on Qwen 3.8-27B and Qwen 3.5-9B (k = 34.8 Qs/conversation across 369 dialogues), where CanonArc crosses below zero and saves -2.9% to -7.3% total tokens."
+render_plotly(lr.plot_token_amortization(df10, dfnall))
+```
+
+```{python}
+#| label: tbl-tokens
+#| tbl-cap: "Exact token accounting across 10% No-Think runs (86 conversations, 1,277 QAs) and empirical full-benchmark amortization runs (369 conversations, 12,832 QAs)."
+render_table(lr.build_token_table_html(df10, dfnall), lr.build_token_table_md(df10, dfnall))
+```
+
+@fig-amortization and @tbl-tokens confirm @eq-breakeven empirically:
+
+* **Sparse Subsample Regime (`10%`, $k \approx 14.8$ Qs/dialogue):** Because 87 sampled sets touch 86 distinct dialogues, nearly every set triggers a fresh ingestion. Even here, CanonArc's 9%–16% QA token reduction offsets most ingestion cost, leaving just **+5.1% to +15.5% net token overhead** (`+5.1%` on `Qwen 3.8-27B`, `+7.0%` on `DeepSeek Flash`, `+11.2%` on `Gemma 4-12B`, break-even $k^* \approx 20\text{–}40$; `5m 19s` vs. `4m 22s` wall clock on `GPT-6.2 Sol`).
+* **Full Benchmark & Multi-Turn Regime (`n=ALL`, $k = 34.8$ Qs/dialogue):** Across all 12,832 questions over 369 conversations, CanonArc reduces grand total tokens (including all ingestion calls) by **-7.3%** on `Qwen 3.8-27B` (`12.88M → 11.93M`) and **-2.9%** on `Qwen 3.5-9B` (`12.16M → 11.81M`). In native interactive fiction or simulation loops where events are committed structurally by the application engine ($C_{\text{ing}} = 0$), token and latency savings begin on the very first turn.
+
+---
+
+## Diagnostics, Failure Audit, and Control-Task Guardrails {#sec-diagnostics}
+
+A rounded evaluation must test not only whether a system blocks false-belief leaks, but also whether it over-suppresses knowledge when **no information asymmetry exists**. FANToM includes **23 fully accessible control sets** in the 10% slice (336 questions where all queried characters were present for the target discussion) to guard against trivial *"does not know"* heuristics.
+
+```{python}
+#| label: tbl-control
+#| tbl-cap: "Accessible control-task diagnostics on the 10% slice (n=23 fully accessible sets, 336 questions, No-Think regime)."
+render_table(lr.build_control_table_html(df10), lr.build_control_table_md(df10))
+```
+
+### Accessible Belief Retention vs. Cohort Label Semantics
+
+Inspecting @tbl-control separates genuine POV fidelity from two distinct drivers of accessible control regression (noting that $n = 23$ sets means 1 set = `4.3 pp`, so these act as guardrails rather than precision estimates):
+
+1. **Mixed Accessible Belief Retention:** On three of six models, `Accessible Belief [MC]` *increases* under CanonArc (`78.2% → 83.6%` on `Qwen 27B` and `Qwen4 35B`; `65.5% → 90.9%` on `DeepSeek Flash`), while on the remaining three it dips by `3.6–10.9 pp` (`Gemma 4-12B`: `80.0% → 76.4%`; `GPT-6.2 Sol`: `94.5% → 83.6%`; `Qwen 3.5-9B`: `85.5% → 74.5%`). More notably, `Accessible Belief [Dist.]` falls across every model (`-7.3` to `-27.3 pp`, steepest on `DeepSeek Flash` at `80.0% → 52.7%` and `Gemma 4-12B` at `83.6% → 63.6%`), indicating that CanonArc's POV framing and absence-gap cues can bias open-ended answers toward cautious hedging even when a character was present. On smaller Qwen checkpoints (`Qwen 3.5-9B` and `Qwen 4-35B-A3B`), CanonArc still raises `Control ALL*` (`4.3% → 13.0%` on `9B` and `4.3% → 8.7%` on `Qwen4 35B` at 10%; `7.5% → 21.9%` on `9B n=ALL`).
+2. **Compounding List and Belief Drops on Stronger Models (`Control ALL*`):** On `Gemma 4-12B`, `Qwen 27B`, `DeepSeek Flash`, and `GPT-6.2 Sol`, `Control ALL*` is lower under CanonArc (`8.7%–26.1%` vs. `17.4%–39.1%` raw; and drops to `4.3%`, `1/23`, on `Qwen 3.8-27B` Low-Reasoning). On `GPT-6.2 Sol`, accessible lists actually *improved* (`39.1% → 47.8%` and `60.9% → 73.9%`), so its `Control ALL*` drop (`39.1% → 26.1%`) comes from accessible belief (`MC` `-10.9 pp`, `Dist.` `-12.7 pp`). On `Gemma 4-12B`, `Qwen 27B`, and `DeepSeek Flash`, *both* accessible belief distance and `Accessible Ans/Info [List]` drops compound.
+
+A full per-question audit across all **1,282 inaccessible list queries** on `Qwen 3.8-27B` (`n=ALL`) traced the list-side `Excluded Aware Character` pattern to a structural difference between **episode-level witnessing** and **FANToM's cohort label construction** (the same mechanism that penalizes accessible lists whenever a participant joins after the fact turn):
+
+::: {.callout-important}
+### Turn-Level Epistemic Witnesses vs. FANToM's Pre-Join Cohort Labels
+* **CanonArc's Episode-Witness Semantics:** When asked *"Who knows fact $X$?"*, `fantom_canonarc` locates the grounding turn(s) stating $X$ (e.g., Turn 5) and queries `query_awareness()` for characters present at Turn 5 (or explicitly briefed afterward). In long accessible chats where 4–5 participants converse across 20 turns, a silent bystander who has not yet spoken—or a participant who joins at Turn 11 *after* Turn 5 was stated—is excluded from Turn 5's direct witnesses unless recapped.
+* **FANToM's Cohort Annotation Rule:** FANToM's generator derived `list` gold labels from the entire **conversational cohort** active around the topic segment (`characters \ {absent_target}`), even when a cohort member joined *after* the specific fact turn (for example, in Set `2-1-0`, `Jerry` joins at Turn 11 after the Turn 2–6 potluck facts, yet gold includes `Jerry` in the pre-`Tristen` cohort).
+* **Inaccessible-List Oracle Verification:** On the 1,282 `n=ALL` inaccessible list queries, resolving queries at the *absence-gap cohort* level on the exact same ingested CanonArc worlds raises list accuracy from **`80.0%` to `97.5%`** (with turn-oracle existence at **`99.4%`**). In security, privacy, or anti-metagaming applications, CanonArc's stricter episode-witness rule is the desired invariant: joining a room at 10:15 AM does not grant knowledge of a secret spoken at 10:05 AM without a recap. However, the remaining accessible `Belief [Dist.]` regression (`-20` to `-27 pp` on Gemma and DeepSeek) is a genuine prompt/ingestion trade-off that warrants future calibration.
+:::
+
+### Secondary Measurement Caveats
+
+* **RoBERTa Cosine-Similarity Tie Sensitivity (`Belief [Dist.]`):** Upstream FANToM grades open-ended belief strings by comparing `all-roberta-large-v1` cosine distance against gold unawareness versus wrong-fact templates. Byte-identical API reruns (`DeepSeek Flash`) show ~`92%` per-question agreement (`±1–2` sets of natural variance), with occasional false negatives when a correct `"Character X is unaware..."` response echoes topic nouns from the question.
+* **Presence Ingestion Schema Stability:** Across all 86 conversations in the 10% slice (and all 369 dialogues in `n=ALL`), structured presence extraction produced **0 fatal validation errors** across every tested model (`3–11` total soft warnings—including `3–9` leave-cue warnings—per 86 conversations).
+* **Context Length & Engine Microbenchmarks:** All headline runs evaluate FANToM's `short` context (12–52 turns; median 20, typically ~15–30 turns); longer multi-session narratives will test retrieval scaling further. Core storage latencies cited in @sec-architecture (`~21–27 ms` redaction, `< 0.1 ms` branching) reflect standalone CanonArc SQLite microbenchmarks rather than end-to-end LLM serving latency.
+
+---
+
+## Engineering Trade-Offs, Scope Boundaries & Integration {#sec-applications}
+
+### Architectural Trade-Offs and Operational Boundaries
+
+Positioning CanonArc honestly as infrastructure requires examining where its design excels, where hard epistemic filtering introduces trade-offs, and when an alternative tool is a better fit.
+
+1. **Hard POV Projection vs. Upstream Ingestion Noise:**
+   Because CanonArc's `EpistemicProjector` acts as a **hard security gate** (structurally omitting unwitnessed episodes rather than passing an advisory hint alongside the full text as in `TimeToM`'s two-pass feedback loop [@hou2024timetom]), the downstream answering model *cannot* recover a fact if upstream ingestion mistakenly marks an observer absent or misses a subtle secondhand recap. (Notably, even in `TimeToM` Table 3, direct solver projection outperformed feedback on stronger models like GPT-4—`96.0%` vs. `95.0%`—whereas soft feedback primarily cushioned noisy extraction on weaker GPT-3.5-turbo.) In **native CanonArc applications** (interactive fiction engines, RPG loops, multi-agent simulations) where `StepDelta` witnesses are committed deterministically by game/environment logic, upstream presence noise is zero and hard projection guarantees 0% metagaming. When **ingesting raw unstructured transcripts**, accuracy is bounded by the presence/recap extractor—mirroring the exact encoding bottleneck independently documented by `HopTrace` [@you2026hoptrace] and `S³AP` [@zhou2026swm].
+2. **When to Choose a Different Tool (Explicit Non-Goals):**
+   * *Multi-tenant SaaS user profiling over continuous chat:* If the goal is asynchronously inducing soft psychological profiles of thousands of concurrent web users across wall-clock chat sessions without discrete causal steps or branching, server-native stacks like **Honcho** (`Postgres`/`pgvector` + background `Dreamer` workers) or **Zep / Graphiti** [@rasmussen2025zep] fit better out of the box.
+   * *Million-document static corpus RAG:* CanonArc performs in-memory NumPy vector scoring + 1-hop graph expansion optimized for storyworld- and simulation-scale histories ($10^2\text{–}10^4$ steps); massive static corpora warrant dedicated vector or graph databases (`Neo4j`).
+   * *Distributed multi-writer cloud clusters:* The built-in `SQLiteStore` targets local saves, per-session sandboxes, and sequential pipelines; horizontally scaled multi-writer deployments require implementing CanonArc's `StorageBackend` protocol against a client-server database.
+3. **High-Leverage Extensions Informed by Recent Literature:**
+   Our ecosystem comparison highlights three natural, modular extensions on top of CanonArc's existing core without sacrificing deterministic SQLite reads:
+   * *Compact Directed-Observation Rules (`HopTrace` [@you2026hoptrace]):* Extending `ObservabilityPolicy` with a one-sided observation primitive (`A` secretly observes `B`) so deep 3rd–5th-order *asymmetric* eavesdropping prefixes compile from a single commit just as `scope="group"` already compiles arbitrary-order common knowledge.
+   * *Lightweight Abductive Goal Inference (`AutoToM` [@zhang2025autotom]):* Because CanonArc already resolves an actor's subjective beliefs $b_{1:t}$ deterministically in 0 LLM calls (eliminating `AutoToM`'s expensive timestep-search and belief-marginalization calls), an optional 2-call `canonarc.analysis` helper can score candidate latent goals $P(a_t \mid b_t^{\text{CanonArc}}, g_k)$ in NumPy and write results back via `EpistemicUpdate(source="inference")`.
+   * *Branch-Isolated Social Lookahead (`S³AP` [@zhou2026swm]):* Pairing `S³AP`-style *Foresee and Act* lookahead with `timeline.branch()` and `rollback_to()` enables multi-step counterfactual social rollouts from an agent's *subjective* `POVSpec` view without leaking opponent secrets or mutating the main timeline.
+
+### Production Domains & Minimal Python Integration
+
+CanonArc ships domain-tailored `PromptAdapter` and `WorldPolicy` presets across four primary workflows—**Interactive Fiction & Narrative RPGs** (zero-copy save-scumming, disguise masking, non-metagaming NPCs), **Multi-Agent Social & Mystery Simulations** (directed affinity edges, cover-story vector isolation, counterfactual `diff_timelines()`), **Sequential Literary & Game Localization** (Tier-1 grammar/exonym locking, Tier-2 asymmetric *ti*/*Vi* & honorific register, Tier-5 anti-drift Voice Bank, `canonarc.audit` QA), and **Access-Scoped Meeting Copilots** (`query_awareness()` briefing audits).
+
+Integrating CanonArc requires no custom server or framework lock-in:
+
+```python
+from canonarc import EpisodeInput, POVSpec, RetrievalQuery, StepDelta, World
+from canonarc.models import EntityInput
+from canonarc.presets import conversational_config
+
+# 1. Initialize an embedded closed-world epistemic engine & timeline (":memory:" or "save.sqlite")
+world = World(":memory:", policy=conversational_config(epistemic_default="closed"))
+timeline = world.timeline("main")
+
+for cid, name in [("jessica", "Jessica"), ("lincoln", "Lincoln"), ("mila", "Mila")]:
+    timeline.entities.register(
+        EntityInput(entity_id=cid, canonical_name=name, kind="character"), step=0
+    )
+
+# 2. Commit discrete causal steps (co-witnesses compile automatically to O(N) common knowledge)
+timeline.commit_step(
+    step=1,
+    delta=StepDelta(episodes=[EpisodeInput(
+        episode_id="turn_1",
+        predicate="utterance",
+        summary="Jessica: I left my stable corporate job to launch my own studio.",
+        participants={"jessica": "actor"},
+        witnesses=["jessica", "lincoln"],  # Mila is absent
+    )]),
+)
+timeline.commit_step(
+    step=2,
+    delta=StepDelta(episodes=[EpisodeInput(
+        episode_id="turn_2",
+        predicate="utterance",
+        summary="Jessica: Hi Mila! We were just chatting about big career leaps.",
+        participants={"jessica": "actor"},
+        witnesses=["jessica", "lincoln", "mila"],  # Mila joins
+    )]),
+)
+
+# 3. Project an exact 1st- or higher-order POV view (unobserved turns -> ctx.view.episode_gaps)
+ctx = timeline.retrieve_context(
+    3,
+    RetrievalQuery(
+        text="What career leap did Jessica take?",
+        pov=POVSpec.nested("mila", epistemic_default="closed", include_epistemic_gaps=True),
+    ),
+)
+
+# 4. Programmatically resolve awareness or fork a <0.1 ms counterfactual branch
+awareness = timeline.epistemics.query_awareness(
+    "episode", "turn_1", at_step=3, epistemic_default="closed"
+)
+what_if = timeline.branch(at_step=1, name="mila_arrived_early")
+```
+
+---
+
+## Conclusion {#sec-conclusion}
+
+Evaluating six local and frontier language models on FANToM alongside a systematic synthesis of the 2024–2026 research and open-source landscape points to a clear architectural principle: **conversational Theory of Mind is primarily an epistemic state-management problem, not a raw prompt-reasoning problem**. Feeding unpruned, omniscient histories into flat attention windows traps both 4-bit local models and frontier cloud APIs near `0.0%–6.2% ALL*`, even when augmented with expensive test-time reasoning tokens.
+
+Within the broader ecosystem, **CanonArc** occupies a distinct middle ground between stateless academic ToM solvers (`TimeToM`, `RecToM`, `PDDL-Mind`, `S³AP`, `HopTrace`) and single-POV wall-clock agent memory services (`Graphiti`, `Mem0`, `Letta`, `Memoria`, `Honcho`):
+
+* **Write-Time Epistemic Compilation Over Query-Time Prompt Loops:** Compiling presence, common knowledge (`scope="group"`), asymmetric belief chains (`scope="chain"`), stale watermarks (`as_of_step`), and post-absence recaps once into a discrete-step SQLite lineage store eliminates multi-call per-question replay while guaranteeing hard `POVSpec` isolation, 0% deceived-vector leakage, and `< 0.1 ms` timeline branching.
+* **Compact Local Models Matching 27B & Cloud APIs:** Under CanonArc (`v11`) without reasoning tokens, 4-bit **`Gemma 4-12B`** (`7.04 GiB`) reaches **`53.1% ALL*`** (`91.1%` open-ended belief, `95.0%` belief MC, `92.2%` first-order ToM)—statistically tying 2.25× larger `Qwen 3.8-27B` (`54.7%`) and `DeepSeek Flash` (`54.7%`), sitting ahead of `GPT-6.2 Sol` (`46.9%`, within overlapping CIs), and outperforming unscaffolded frontier APIs by nearly an order of magnitude.
+* **Amortized Net Token Savings & Clear System Boundaries:** Shorter POV-projected prompts pay back one-time conversation ingestion above ~20–40 queries per dialogue (`-2.9%` to `-7.3%` net tokens on full `n=ALL`), while our diagnostics make transparent both benchmark cohort-label artifacts and the upstream ingestion-accuracy boundary inherent to hard epistemic projection.
+
+::: {.content-visible when-format="html"}
+## References {.unnumbered}
+
+::: {#refs}
+:::
+:::

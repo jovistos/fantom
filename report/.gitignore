@@ -1,0 +1,4 @@
+/.quarto/
+**/*.quarto_ipynb
+# Rendered report build artifacts (regenerate with `quarto render`)
+/_output/

@@ -25,6 +25,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="whether to use short or full conversation input",
     )
     parser.add_argument(
+        "--input-label",
+        type=str,
+        default=None,
+        help=(
+            "Optional label used in report/cache filenames instead of the conversation input "
+            "type (e.g. --conversation-input-type full --input-label long-context). Does not "
+            "change which context is shown to the model."
+        ),
+    )
+    parser.add_argument(
         "--aggregation-target",
         type=str,
         default="set",

@@ -160,6 +160,34 @@ def test_cli_parsers_accept_and_validate_sample_fraction():
         assert defaults.sample_seed == DEFAULT_SAMPLE_SEED
 
 
+def test_cli_parsers_accept_input_label():
+    for parser_fn, base_argv in (
+        (benchmark.build_arg_parser, ["--model", "test-model"]),
+        (cli.build_arg_parser, ["--model", "test-model"]),
+        (raw_cli.build_arg_parser, ["--model", "test-model"]),
+    ):
+        args = parser_fn().parse_args(
+            [*base_argv, "--conversation-input-type", "full", "--input-label", "long-context"]
+        )
+        assert args.conversation_input_type == "full"
+        assert args.input_label == "long-context"
+        # Unset by default, so normal full runs keep the `_full_input_` name.
+        assert parser_fn().parse_args(base_argv).input_label is None
+
+
+def test_make_model_tag_uses_input_label():
+    from fantom_canonarc.reporting import make_model_tag
+
+    assert (
+        make_model_tag("local/google/gemma-4-12b", "4b", False, "full", "off", input_label="long-context")
+        == "gemma-4-12b_4b_reason-off_long-context"
+    )
+    assert (
+        make_model_tag("local/google/gemma-4-12b", "4b", False, "full", "off")
+        == "gemma-4-12b_4b_reason-off_full"
+    )
+
+
 class _FakeModel:
     def __init__(self) -> None:
         self.executor = ThreadPoolExecutor(max_workers=1)
@@ -290,6 +318,27 @@ def test_raw_progressive_fraction_reuses_cache_and_writes_audit_fields(tmp_path,
         assert rec["mode"] == "raw"
         assert rec["response_model"] == "offline-smoke-v1"
         assert rec["cached_prompt_tokens"] == 12
+
+
+def test_input_label_renames_artifacts_but_keeps_full_context(tmp_path, monkeypatch):
+    fake = _FakeModel()
+    monkeypatch.setattr(eval_base, "load_model", lambda *a, **k: fake)
+
+    args = _make_args(tmp_path, sample_fraction=0.005, subdir="raw")
+    args.conversation_input_type = "full"
+    args.input_label = "long-context"
+    agent = FantomEvalAgent(args)
+
+    # Artifacts (and therefore the resumable cache) carry the label, never `_full_input_`.
+    assert "_long-context_input_" in agent.output_filename_suffix
+    assert "_long-context_input_" in agent.cache_filename_suffix
+    assert "_full_input_" not in agent.output_filename_suffix
+
+    # The prompt context still follows --conversation-input-type full.
+    first_set = agent.fantom_df_to_run.iloc[0]
+    fact_qa = next(qa for qa in agent.flattened_fantom if qa["set_id"] == first_set["set_id"])
+    assert fact_qa["context"] == first_set["full_context"].strip()
+
 
 
 def test_canonarc_progressive_fraction_reuses_cache_and_writes_audit_fields(tmp_path, monkeypatch):

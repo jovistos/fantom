@@ -14,7 +14,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from canonarc import EpisodeGap, EpisodeRecord
+from canonarc import EpisodeRecord, POVSpec, RetrievalQuery
+from canonarc.models import EpisodeGap
 
 from fantom_canonarc.dialogue import _char_id
 from fantom_canonarc.ingestion import IngestedConversation
@@ -116,11 +117,52 @@ def extract_target_character_from_binary_question(question: str, characters: lis
     return None
 
 
+def _format_gap_recap_suffix(gap: EpisodeGap) -> str:
+    reported = getattr(gap, "reported_episodes", None) or ()
+    if not reported:
+        return ""
+
+    reported_at_steps = sorted({r.reported_at_step for r in reported})
+    if len(reported_at_steps) == 1:
+        at_str = f"at Turn {reported_at_steps[0]}"
+    else:
+        at_str = f"at Turns {', '.join(str(s) for s in reported_at_steps)}"
+
+    total = len(reported)
+    full_count = sum(1 for r in reported if r.completeness == "full")
+    partial_count = sum(1 for r in reported if r.completeness == "partial")
+    other_count = total - full_count - partial_count
+
+    breakdown = ""
+    if full_count == total:
+        qualifier = "fully reported"
+    elif partial_count == total:
+        qualifier = "partially reported"
+    elif full_count > 0 or partial_count > 0:
+        qualifier = "reported"
+        parts: list[str] = []
+        if full_count > 0:
+            parts.append(f"{full_count} full")
+        if partial_count > 0:
+            parts.append(f"{partial_count} partial")
+        if other_count > 0:
+            parts.append(f"{other_count} unspecified")
+        breakdown = f" ({', '.join(parts)})"
+    else:
+        qualifier = "reported"
+
+    reported_ep_steps = {r.episode_step for r in reported}
+    count_prefix = f"{min(len(reported_ep_steps), gap.count)} of {gap.count} " if gap.count > 1 else ""
+    return f"; {count_prefix}{qualifier} {at_str}{breakdown}"
+
+
 def _format_episode_gap_marker(gap: EpisodeGap, pov_label: str) -> str:
+    recap_suffix = _format_gap_recap_suffix(gap)
     if gap.count == 1:
-        return f"[Turn {gap.start_step}: 1 turn occurred while {pov_label} was absent/unobserved]"
+        return f"[Turn {gap.start_step}: 1 turn occurred while {pov_label} was absent/unobserved{recap_suffix}]"
     return (
-        f"[Turns {gap.start_step}-{gap.end_step}: {gap.count} turns occurred while {pov_label} was absent/unobserved]"
+        f"[Turns {gap.start_step}-{gap.end_step}: {gap.count} turns occurred while {pov_label} "
+        f"was absent/unobserved{recap_suffix}]"
     )
 
 
@@ -148,7 +190,14 @@ def _format_filtered_transcript_with_gaps(
         prov = prov_map.get(ep.episode_id)
         if prov is not None and not prov.is_direct_witness:
             source_label = "secondhand" if prov.source == "testimony" else prov.source
-            line = f"[Reported at Turn {prov.formed_at_step} ({source_label})]: {ep.summary}"
+            completeness = getattr(prov, "recap_completeness", None)
+            if completeness == "full":
+                report_label = "Fully reported"
+            elif completeness == "partial":
+                report_label = "Partially reported"
+            else:
+                report_label = "Reported"
+            line = f"[{report_label} at Turn {prov.formed_at_step} ({source_label})]: {ep.summary}"
             timeline_items.append((prov.formed_at_step, 1 + idx, line))
         else:
             timeline_items.append((ep.step, 1 + idx, ep.summary))
@@ -172,6 +221,7 @@ def build_canonarc_prompt(
     binary_context: str = "marked",
     binary_reference: str = "with",
     list_mode: str = "turn",
+    top_k_episodes: int | None = None,
 ) -> str:
     """Build a CanonArc-projected prompt for any FANToM question type.
 
@@ -186,11 +236,14 @@ def build_canonarc_prompt(
       info-accessibility binaries; ``without`` drops it to avoid an exact-match target.
     - ``list_mode``: ``turn`` asks for the turn(s) that state the answer; ``span`` asks
       for the contiguous discussion range (FANToM's coarser part/topic label).
+    - ``top_k_episodes``: retrieval budget. ``None`` keeps the historic
+      ``len(turns) + 5`` (i.e. every POV-visible episode); an integer makes CanonArc's
+      episode ranker select a bounded subset, which is what makes the embedder matter.
     """
     del prompt_header  # eval_fantom.py does not prepend prompt_header; keep 1:1 parity
     qtype = qa.get("question_type", "")
     step_query = len(ingested.turns) + 1
-    top_k = len(ingested.turns) + 5
+    top_k = len(ingested.turns) + 5 if top_k_episodes is None else max(1, int(top_k_episodes))
 
     # 1. Omniscient fact questions: exact 1:1 parity with eval_fantom.py
     if qtype == "fact":
@@ -207,13 +260,17 @@ def build_canonarc_prompt(
         pov_ids = [ingested.name_to_id.get(n, _char_id(n)) for n in pov_names]
 
         if pov_ids:
-            ctx = ingested.engine.retrieve_context(
-                step=step_query,
-                text=qa["question"],
-                pov_chain=pov_ids,
-                epistemic_default="closed",
-                top_k_episodes=top_k,
-                include_epistemic_gaps=True,
+            ctx = ingested.timeline.retrieve_context(
+                step_query,
+                RetrievalQuery(
+                    text=qa["question"],
+                    pov=POVSpec.nested(
+                        *pov_ids,
+                        epistemic_default="closed",
+                        include_epistemic_gaps=True,
+                    ),
+                    top_k_episodes=top_k,
+                ),
             )
             episodes = sorted(ctx.episodes, key=lambda ep: ep.step)
             if len(pov_names) == 1:
@@ -223,12 +280,12 @@ def build_canonarc_prompt(
                 pov_desc = f"{pov_names[0]}'s view of what {pov_names[1]} witnessed"
                 gap_label = f"{pov_names[0]} or {pov_names[1]}"
 
-            prov_map = getattr(ctx, "episode_provenance", {}) or {}
+            prov_map = ctx.view.episode_provenance or {}
             filtered_transcript = _format_filtered_transcript_with_gaps(
-                episodes, list(ctx.episode_gaps), gap_label, episode_provenance=prov_map
+                episodes, list(ctx.view.episode_gaps), gap_label, episode_provenance=prov_map
             )
 
-            ck_set = set(ctx.common_knowledge_episode_ids)
+            ck_set = set(ctx.view.common_knowledge_episode_ids)
             returned_ck_count = sum(
                 1
                 for ep in episodes
@@ -294,21 +351,25 @@ def build_canonarc_prompt(
         target_char = extract_target_character_from_binary_question(qa["question"], ingested.characters)
         if target_char is not None:
             target_id = ingested.name_to_id.get(target_char, _char_id(target_char))
-            ctx = ingested.engine.retrieve_context(
-                step=step_query,
-                text=qa.get("fact_question", qa["question"]),
-                pov_chain=[target_id],
-                epistemic_default="closed",
-                top_k_episodes=top_k,
-                include_epistemic_gaps=True,
+            ctx = ingested.timeline.retrieve_context(
+                step_query,
+                RetrievalQuery(
+                    text=qa.get("fact_question", qa["question"]),
+                    pov=POVSpec.nested(
+                        target_id,
+                        epistemic_default="closed",
+                        include_epistemic_gaps=True,
+                    ),
+                    top_k_episodes=top_k,
+                ),
             )
             episodes = sorted(ctx.episodes, key=lambda ep: ep.step)
             plain_context = binary_context == "plain"
             filtered_transcript = _format_filtered_transcript_with_gaps(
                 episodes,
-                list(ctx.episode_gaps),
+                list(ctx.view.episode_gaps),
                 target_char,
-                episode_provenance=getattr(ctx, "episode_provenance", {}) or {},
+                episode_provenance=ctx.view.episode_provenance or {},
                 plain_gaps=plain_context,
             )
             transcript_intro = (

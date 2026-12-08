@@ -11,6 +11,8 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from canonarc.analysis import get_absence_intervals, get_segment_cohort
+
 from fantom_canonarc.ingestion import IngestedConversation
 from fantom_canonarc.presence import NON_CHARACTER_LABELS
 
@@ -194,27 +196,12 @@ def _filter_character_names(names: Iterable[str], ordered_characters: list[str])
     return ordered
 
 
-def _absence_intervals_for_character(
-    turn_present: dict[int, list[str]],
-    character: str,
-) -> list[tuple[int, int]]:
-    """Return maximal contiguous ``(start_turn, end_turn)`` intervals where ``character`` is absent."""
-    intervals: list[tuple[int, int]] = []
-    cur_start: int | None = None
-    cur_end: int | None = None
-    for t in sorted(turn_present):
-        if character not in turn_present[t]:
-            if cur_start is None:
-                cur_start = t
-            cur_end = t
-        else:
-            if cur_start is not None and cur_end is not None:
-                intervals.append((cur_start, cur_end))
-                cur_start = None
-                cur_end = None
-    if cur_start is not None and cur_end is not None:
-        intervals.append((cur_start, cur_end))
-    return intervals
+def _cohort_names_from_ids(
+    entity_ids: Iterable[str],
+    ingested: IngestedConversation,
+) -> list[str]:
+    names = [ingested.id_to_name[eid] for eid in entity_ids if eid in ingested.id_to_name]
+    return _filter_character_names(names, ingested.characters)
 
 
 def resolve_cohort_from_presence_intervals(
@@ -224,48 +211,59 @@ def resolve_cohort_from_presence_intervals(
     """Derive a discussion cohort from CanonArc presence-change intervals anchored on ``turn_nums``.
 
     Does NOT use benchmark metadata (such as FANToM's ``joining_speaker``).
-    For characters who are ever present in the conversation but absent across all
-    model-selected turns, selects the maximal contiguous absence interval covering
-    the most selected turns (widest interval breaks ties) and returns the union of
-    direct witnesses of ``turn_nums`` with everyone present during that interval.
+    Uses CanonArc's ``get_absence_intervals`` and ``get_segment_cohort`` over committed
+    episode witnesses: for characters who are ever present in the conversation but absent
+    across all model-selected turns, selects the maximal contiguous absence interval
+    covering the most selected turns (widest interval breaks ties) and returns the union
+    of direct witnesses of ``turn_nums`` with everyone present during that interval.
     """
-    turn_present = ingested.turn_present
-    if not turn_present or not turn_nums:
+    all_steps = [t for t, _, _ in ingested.turns]
+    if not all_steps or not turn_nums:
         return []
-    valid_sel = [t for t in turn_nums if t in turn_present]
+    step_set = set(all_steps)
+    valid_sel = [t for t in turn_nums if t in step_set]
     if not valid_sel:
         return []
 
-    ever_present = {
-        name
-        for names in turn_present.values()
-        for name in names
-        if name and name.strip().lower() not in NON_CHARACTER_LABELS
+    min_step, max_step = min(all_steps), max(all_steps)
+    all_cohort = get_segment_cohort(ingested.timeline, all_steps, source="witnesses")
+    ever_present_ids = {
+        eid
+        for eid in (*all_cohort.always_present, *all_cohort.partially_present)
+        if (name := ingested.id_to_name.get(eid)) and name.strip().lower() not in NON_CHARACTER_LABELS
     }
-    direct = {name for t in valid_sel for name in turn_present[t]}
-    absent_at_all_sel = sorted(ever_present - direct)
+    sel_cohort = get_segment_cohort(ingested.timeline, valid_sel, source="witnesses")
+    direct_ids = set(sel_cohort.always_present) | set(sel_cohort.partially_present)
+    absent_at_all_sel = sorted(ever_present_ids - direct_ids)
     if not absent_at_all_sel:
-        return _filter_character_names(direct, ingested.characters)
+        return _cohort_names_from_ids(direct_ids, ingested)
 
-    candidates: list[tuple[int, int, int, int, int]] = []
-    for char in absent_at_all_sel:
-        for start_t, end_t in _absence_intervals_for_character(turn_present, char):
-            n_hits = sum(1 for t in valid_sel if start_t <= t <= end_t)
+    best_key: tuple[int, int, int, int, int] | None = None
+    best_interval = None
+    for eid in absent_at_all_sel:
+        intervals = get_absence_intervals(
+            ingested.timeline,
+            eid,
+            start_step=min_step,
+            end_step=max_step,
+            source="witnesses",
+            include_leading=True,
+            include_trailing=True,
+        )
+        for iv in intervals:
+            n_hits = sum(1 for t in valid_sel if iv.start_step <= t <= iv.end_step)
             if n_hits > 0:
-                candidates.append((n_hits, end_t - start_t + 1, -start_t, start_t, end_t))
+                key = (n_hits, iv.end_step - iv.start_step + 1, -iv.start_step, iv.start_step, iv.end_step)
+                if best_key is None or key > best_key:
+                    best_key = key
+                    best_interval = iv
 
-    if not candidates:
-        return _filter_character_names(direct, ingested.characters)
+    if best_interval is None:
+        return _cohort_names_from_ids(direct_ids, ingested)
 
-    candidates.sort(reverse=True)
-    _, _, _, best_start, best_end = candidates[0]
-    interval_cohort = {
-        name
-        for t in range(best_start, best_end + 1)
-        if t in turn_present
-        for name in turn_present[t]
-    }
-    return _filter_character_names(direct | interval_cohort, ingested.characters)
+    interval_cohort = get_segment_cohort(ingested.timeline, best_interval, source="witnesses")
+    interval_ids = set(interval_cohort.always_present) | set(interval_cohort.partially_present)
+    return _cohort_names_from_ids(direct_ids | interval_ids, ingested)
 
 
 def resolve_cohort_oracle(
@@ -278,46 +276,59 @@ def resolve_cohort_oracle(
     Only for diagnostic ceiling comparison (``--list-mode cohort-oracle``); never
     used as the primary ToM metric.
     """
-    turn_present = ingested.turn_present
-    if not turn_present:
+    all_steps = [t for t, _, _ in ingested.turns]
+    if not all_steps:
         return []
 
-    ever_present = {
-        name
-        for names in turn_present.values()
-        for name in names
-        if name and name.strip().lower() not in NON_CHARACTER_LABELS
+    step_set = set(all_steps)
+    min_step, max_step = min(all_steps), max(all_steps)
+    all_cohort = get_segment_cohort(ingested.timeline, all_steps, source="witnesses")
+    ever_present_ids = {
+        eid
+        for eid in (*all_cohort.always_present, *all_cohort.partially_present)
+        if (name := ingested.id_to_name.get(eid)) and name.strip().lower() not in NON_CHARACTER_LABELS
     }
     if qa and qa.get("missed_info_accessibility") == "accessible":
-        return _filter_character_names(ever_present, ingested.characters)
+        return _cohort_names_from_ids(ever_present_ids, ingested)
 
     raw_joiner = (qa or {}).get("joining_speaker")
     if isinstance(raw_joiner, str) and raw_joiner.strip():
         joiner_lower = raw_joiner.strip().lower()
-        joiner = next((c for c in ingested.characters if c.lower() == joiner_lower), None)
-        if joiner is None:
-            joiner = next((c for c in ever_present if c.lower() == joiner_lower), raw_joiner.strip())
-        intervals = _absence_intervals_for_character(turn_present, joiner)
-        if intervals:
-            valid_sel = [t for t in turn_nums if t in turn_present]
-            containing = [iv for iv in intervals if valid_sel and any(iv[0] <= t <= iv[1] for t in valid_sel)]
-            if containing:
-                best_iv = max(
-                    containing,
-                    key=lambda iv: (sum(1 for t in valid_sel if iv[0] <= t <= iv[1]), iv[1] - iv[0]),
-                )
-            elif valid_sel:
-                before = [iv for iv in intervals if iv[1] < min(valid_sel)]
-                best_iv = before[-1] if before else intervals[0]
-            else:
-                best_iv = intervals[0]
-            cohort = {
-                name
-                for t in range(best_iv[0], best_iv[1] + 1)
-                if t in turn_present
-                for name in turn_present[t]
-            }
-            return _filter_character_names(cohort, ingested.characters)
+        joiner_id = next(
+            (eid for name, eid in ingested.name_to_id.items() if name.lower() == joiner_lower),
+            None,
+        )
+        if joiner_id is not None:
+            intervals = get_absence_intervals(
+                ingested.timeline,
+                joiner_id,
+                start_step=min_step,
+                end_step=max_step,
+                source="witnesses",
+                include_leading=True,
+                include_trailing=True,
+            )
+            if intervals:
+                valid_sel = [t for t in turn_nums if t in step_set]
+                containing = [
+                    iv for iv in intervals if valid_sel and any(iv.start_step <= t <= iv.end_step for t in valid_sel)
+                ]
+                if containing:
+                    best_iv = max(
+                        containing,
+                        key=lambda iv: (
+                            sum(1 for t in valid_sel if iv.start_step <= t <= iv.end_step),
+                            iv.end_step - iv.start_step,
+                        ),
+                    )
+                elif valid_sel:
+                    before = [iv for iv in intervals if iv.end_step < min(valid_sel)]
+                    best_iv = before[-1] if before else intervals[0]
+                else:
+                    best_iv = intervals[0]
+                cohort = get_segment_cohort(ingested.timeline, best_iv, source="witnesses")
+                cohort_ids = set(cohort.always_present) | set(cohort.partially_present)
+                return _cohort_names_from_ids(cohort_ids, ingested)
 
     return resolve_cohort_from_presence_intervals(ingested, turn_nums)
 
@@ -368,13 +379,13 @@ def resolve_list_response_via_canonarc(
 
     aware_names: list[str] = []
     for t in turn_nums:
-        awareness = ingested.engine.query_awareness(
+        awareness = ingested.timeline.epistemics.query_awareness(
             "episode",
             f"turn_{t}",
             at_step=step_query,
             epistemic_default="closed",
         )
-        for eid in awareness.aware:
+        for eid in awareness.direct_aware:
             name = ingested.id_to_name.get(eid)
             if name and name.strip().lower() not in NON_CHARACTER_LABELS and name not in aware_names:
                 aware_names.append(name)

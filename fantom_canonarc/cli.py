@@ -12,12 +12,42 @@ from fantom_canonarc.sampling import DEFAULT_SAMPLE_SEED, validate_sampling_args
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Evaluate FANToM using CanonArc epistemic state & POV projection")
     parser.add_argument("--model", type=str, default="deepseek-flash")
+    parser.add_argument(
+        "--canonarc-embedder",
+        type=str,
+        default=None,
+        help=(
+            "Embedder used inside CanonArc retrieval (default: offline n-gram hashing). "
+            "Use 'lmstudio:<model>' for an OpenAI-compatible endpoint, e.g. "
+            "'lmstudio:text-embedding-nomic-embed-text-v1.5'."
+        ),
+    )
+    parser.add_argument(
+        "--canonarc-top-k-episodes",
+        type=int,
+        default=None,
+        help=(
+            "Cap CanonArc retrieval to the top-K ranked episodes. Default keeps every "
+            "POV-visible episode (len(turns)+5); a small K makes the episode ranker — and "
+            "therefore the CanonArc embedder — actually affect the projected prompt."
+        ),
+    )
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument(
         "--conversation-input-type",
         type=str,
         default="short",
         choices=["short", "full"],
+    )
+    parser.add_argument(
+        "--input-label",
+        type=str,
+        default=None,
+        help=(
+            "Optional label used in report/cache filenames instead of the conversation input "
+            "type (e.g. --conversation-input-type full --input-label long-context). Does not "
+            "change which context is shown to the model."
+        ),
     )
     parser.add_argument(
         "--aggregation-target",

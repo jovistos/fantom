@@ -173,3 +173,10 @@ data/benchmarks/
 data/*.tmp
 *.jsonl.tmp
 *.progress.json
+
+# Hugging Face / datasets caches downloaded by the eval tooling (models,
+# metrics modules, xet blobs); reproduce with `uv sync` + the dataset build.
+data/hf_cache/
+
+# Local agent/probe scratch files
+.dsh_probe.txt
