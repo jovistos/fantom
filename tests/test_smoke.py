@@ -400,3 +400,28 @@ def test_dataset_loader_finds_copy(capsys):
     df = loader.load()
     assert len(df) == 870
     assert "set_id" in df.columns
+
+
+def test_binding_top_k_limits_projected_episodes():
+    """A small --canonarc-top-k-episodes makes the episode ranker select a subset."""
+    ingested = _ingested()
+    qa = {
+        "set_id": "conv-1",
+        "question_type": "tom:belief:inaccessible",
+        "tom_type": "first-order",
+        "question": "What does Alice think Bob believes the vault code is?",
+        "context": TRANSCRIPT,
+        "fact_question": "What is the vault code?",
+        "fact_answer": "4815",
+    }
+    full = build_canonarc_prompt(ingested, qa)
+    capped = build_canonarc_prompt(ingested, qa, top_k_episodes=2)
+
+    def turn_lines(prompt: str) -> int:
+        return sum(prompt.count(f"\n{speaker}:") for speaker in ("Alice", "Bob", "Carol"))
+
+    assert capped != full
+    assert turn_lines(capped) < turn_lines(full)
+    # The capped prompt still carries the same POV framing and question.
+    assert "witnessed by Alice" in capped
+    assert "What does Alice think Bob believes the vault code is?" in capped

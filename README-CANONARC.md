@@ -107,6 +107,13 @@ python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
 python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --reasoning-effort low --status
 
+# Full-conversation split, labeled `long-context` so it never collides with
+# the short-input reports (`--input-label` only renames artifacts; the prompt
+# context is still controlled by --conversation-input-type)
+python run_benchmark.py --model local/google/gemma-4-12b --quant 4b \
+    --reasoning-effort off --conversation-input-type full \
+    --input-label long-context --sample-fraction 0.1 --sample-seed 99
+
 # Audit which CanonArc checkout / dataset / keys are active
 python -m fantom_canonarc.doctor
 # strict mode returns non-zero if CanonArc or the dataset is missing
@@ -128,9 +135,12 @@ Common CanonArc-only flags:
 | `--canonarc-list-mode turn\|span` | Ask for grounding turns or a contiguous span |
 | `--presence-cache-dir PATH` | Reuse extracted presence masks |
 | `--ingest-workers N` | Concurrency for ingestion LLM calls |
+| `--conversation-input-type short\|full` | Prompt context: set-relevant part (`short`) or whole conversation (`full`) |
+| `--input-label LABEL` | Artifact/cache label overriding the input type (e.g. `full` → `long-context`); does not change the prompt context |
 | `--canonarc-version TAG` | Isolate a run in `canonarc_<TAG>/` and tag reports |
 | `--sample-fraction FLOAT` | Deterministic stratified subsample in `(0, 1]` (all CLIs; mutually exclusive with `--max-sets`) |
 | `--sample-seed INT` | Seed for `--sample-fraction` stratified sampling (default: `99`) |
+| `--canonarc-embedder SPEC` | CanonArc retrieval embedder (default: offline n-gram hashing). `lmstudio:<model>` uses an OpenAI-compatible `/v1/embeddings` endpoint (e.g. `lmstudio:text-embedding-nomic-embed-text-v1.5`); neural runs get an `_arc-emb-<model>` filename suffix. |
 
 ## What is (and is not) copied
 

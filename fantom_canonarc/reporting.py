@@ -16,6 +16,7 @@ def make_model_tag(
     no_think: bool,
     input_type: str,
     reasoning_effort: str | None = None,
+    input_label: str | None = None,
 ) -> str:
     base = model.split("/")[-1]
     parts = [base]
@@ -27,7 +28,7 @@ def make_model_tag(
         parts.append(f"reason-{reasoning_effort}")
     else:
         parts.append("thinking")
-    parts.append(input_type)
+    parts.append(input_label or input_type)
     raw_tag = "_".join(parts)
     return re.sub(r"[^A-Za-z0-9._-]+", "_", raw_tag).strip("._-")
 

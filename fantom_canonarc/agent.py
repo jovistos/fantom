@@ -33,6 +33,7 @@ from fantom_canonarc.dialogue import (
     _parse_turns_and_speakers,
     context_sha256,
 )
+from fantom_canonarc.embeddings import build_canonarc_embedder, canonarc_embedder_suffix
 from fantom_canonarc.eval_base import FantomEvalAgent
 from fantom_canonarc.ingestion import (
     IngestedConversation,
@@ -116,13 +117,20 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
         self.variant_suffix = f"_{'_'.join(variant_parts)}" if variant_parts else ""
         run_tag = getattr(self.args, "run_tag", None) or ""
         tag_suffix = f"_{run_tag}" if run_tag else ""
+        # `--input-label` overrides the filename label only; prompt context still
+        # follows conversation_input_type (e.g. full + label long-context).
+        input_label = getattr(self.args, "input_label", None) or self.args.conversation_input_type
+        self.canonarc_embedder = build_canonarc_embedder(getattr(self.args, "canonarc_embedder", None))
+        arc_emb_suffix = canonarc_embedder_suffix(getattr(self.args, "canonarc_embedder", None))
+        self.canonarc_top_k = getattr(self.args, "canonarc_top_k_episodes", None)
+        top_k_suffix = f"_topk{int(self.canonarc_top_k)}" if self.canonarc_top_k else ""
         self.output_filename_suffix = (
-            f"_{self.args.conversation_input_type}_input_{model_name_suffix}"
-            f"_canonarc{ver_suffix}{self.variant_suffix}{tag_suffix}{slice_suffix}_cot-{self.args.use_cot}.json"
+            f"_{input_label}_input_{model_name_suffix}"
+            f"_canonarc{ver_suffix}{self.variant_suffix}{tag_suffix}{slice_suffix}{arc_emb_suffix}{top_k_suffix}_cot-{self.args.use_cot}.json"
         )
         self.cache_filename_suffix = (
-            f"_{self.args.conversation_input_type}_input_{model_name_suffix}"
-            f"_canonarc{ver_suffix}{self.variant_suffix}{tag_suffix}_cot-{self.args.use_cot}.json"
+            f"_{input_label}_input_{model_name_suffix}"
+            f"_canonarc{ver_suffix}{self.variant_suffix}{tag_suffix}{arc_emb_suffix}{top_k_suffix}_cot-{self.args.use_cot}.json"
         )
         self._ingested_cache: dict[str, IngestedConversation] = {}
         cache_dir = getattr(self.args, "presence_cache_dir", DEFAULT_PRESENCE_CACHE_DIR)
@@ -148,6 +156,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                 context,
                 model_name=self.args.model,
                 presence_cache=self._presence_cache,
+                embedder=self.canonarc_embedder,
             )
         return self._ingested_cache[key]
 
@@ -188,7 +197,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
             if cached is not None and cached[3] is not None:
                 characters, turn_present, meta, recap_updates, recap_usage = cached
                 self._ingested_cache[ctx_hash] = build_ingested_conversation(
-                    turns, characters, turn_present, recap_updates=recap_updates
+                    turns, characters, turn_present, recap_updates=recap_updates, embedder=self.canonarc_embedder
                 )
                 combined_meta = _merge_usage_dicts(meta, recap_usage)
                 if combined_meta:
@@ -260,7 +269,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                         )
                     validation_records.append({"context_sha256": ctx_hash, **validation})
                     self._ingested_cache[ctx_hash] = build_ingested_conversation(
-                        turns, characters, turn_present, recap_updates=recap_updates
+                        turns, characters, turn_present, recap_updates=recap_updates, embedder=self.canonarc_embedder
                     )
                     ingest_records.append(_merge_usage_dicts(usage_meta, recap_usage))
                     newly_done += 1
@@ -320,7 +329,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                             )
                         validation_records.append({"context_sha256": ctx_hash, **validation})
                         self._ingested_cache[ctx_hash] = build_ingested_conversation(
-                            turns, characters, turn_present, recap_updates=recap_updates
+                            turns, characters, turn_present, recap_updates=recap_updates, embedder=self.canonarc_embedder
                         )
                         ingest_records.append(_merge_usage_dicts(usage_meta, recap_usage))
                         newly_done += 1
@@ -407,6 +416,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                     binary_context=self.canonarc_binary_context,
                     binary_reference=self.canonarc_binary_reference,
                     list_mode=self.canonarc_list_mode,
+                    top_k_episodes=self.canonarc_top_k,
                 )
                 k = make_qa_cache_key(str(qa.get("set_id", "")), str(qa.get("question_type", "")), prompt)
                 matched.append(completed_by_key[k])
@@ -513,6 +523,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
                 binary_context=self.canonarc_binary_context,
                 binary_reference=self.canonarc_binary_reference,
                 list_mode=self.canonarc_list_mode,
+                top_k_episodes=self.canonarc_top_k,
             )
             for qa in self.flattened_fantom
         ]

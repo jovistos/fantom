@@ -71,6 +71,8 @@ def run_mode(
         "--progress-file",
         str(progress_file),
     ]
+    if getattr(args, "input_label", None):
+        cmd.extend(["--input-label", args.input_label])
     if args.max_sets is not None:
         cmd.extend(["--max-sets", str(args.max_sets)])
     if getattr(args, "sample_fraction", None) is not None:
@@ -83,6 +85,10 @@ def run_mode(
     run_tag = getattr(args, "run_tag", None)
     if run_tag:
         cmd.extend(["--run-tag", run_tag])
+    if mode == "canonarc" and getattr(args, "canonarc_embedder", None):
+        cmd.extend(["--canonarc-embedder", args.canonarc_embedder])
+    if mode == "canonarc" and getattr(args, "canonarc_top_k_episodes", None):
+        cmd.extend(["--canonarc-top-k-episodes", str(args.canonarc_top_k_episodes)])
     if mode == "canonarc":
         presence_dir = mode_dir / "presence_cache"
         cmd.extend(["--presence-cache-dir", str(presence_dir)])
@@ -131,11 +137,39 @@ def build_arg_parser() -> argparse.ArgumentParser:
         description="Run resumable FANToM Raw & CanonArc benchmarks with per-model caching."
     )
     parser.add_argument("--model", type=str, required=True, help="Model identifier, e.g. local/qwen/qwen3.8-27b")
+    parser.add_argument(
+        "--canonarc-embedder",
+        type=str,
+        default=None,
+        help=(
+            "Embedder used inside CanonArc retrieval (default: offline n-gram hashing). "
+            "Use 'lmstudio:<model>' for an OpenAI-compatible endpoint."
+        ),
+    )
+    parser.add_argument(
+        "--canonarc-top-k-episodes",
+        type=int,
+        default=None,
+        help=(
+            "Cap CanonArc retrieval to the top-K ranked episodes (default: all POV-visible "
+            "episodes). A small K makes the episode ranker/embedder affect the prompt."
+        ),
+    )
     parser.add_argument("--quant", type=str, default=None, help="Quantization label for cache/table metadata, e.g. 4b")
     parser.add_argument("--modes", nargs="+", choices=["raw", "canonarc"], default=["raw", "canonarc"])
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-workers", type=int, default=8)
     parser.add_argument("--conversation-input-type", type=str, default="short", choices=["short", "full"])
+    parser.add_argument(
+        "--input-label",
+        type=str,
+        default=None,
+        help=(
+            "Optional label used in report/cache filenames and the cache directory instead of "
+            "the conversation input type (e.g. --conversation-input-type full --input-label "
+            "long-context). Does not change which context is shown to the model."
+        ),
+    )
     parser.add_argument("--max-sets", type=int, default=None)
     parser.add_argument(
         "--sample-fraction",
@@ -244,6 +278,7 @@ def main(argv: list[str] | None = None) -> None:
         args.no_think,
         args.conversation_input_type,
         args.reasoning_effort,
+        input_label=args.input_label,
     )
     model_cache_dir = Path(args.cache_root) / tag
     model_cache_dir.mkdir(parents=True, exist_ok=True)
@@ -260,12 +295,15 @@ def main(argv: list[str] | None = None) -> None:
         "reasoning_effort": getattr(args, "reasoning_effort", None),
         "run_tag": getattr(args, "run_tag", None),
         "conversation_input_type": args.conversation_input_type,
+        "input_label": getattr(args, "input_label", None),
         "max_sets": args.max_sets,
         "sample_fraction": args.sample_fraction,
         "sample_seed": args.sample_seed if args.sample_fraction is not None else None,
         "batch_size": args.batch_size,
         "max_workers": args.max_workers,
         "modes": args.modes,
+        "canonarc_embedder": getattr(args, "canonarc_embedder", None),
+        "canonarc_top_k_episodes": getattr(args, "canonarc_top_k_episodes", None),
         "cache_dir": str(model_cache_dir),
         "canonarc_variants": {
             "binary_mode": getattr(args, "canonarc_binary_mode", "strict"),

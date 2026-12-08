@@ -221,6 +221,7 @@ def build_canonarc_prompt(
     binary_context: str = "marked",
     binary_reference: str = "with",
     list_mode: str = "turn",
+    top_k_episodes: int | None = None,
 ) -> str:
     """Build a CanonArc-projected prompt for any FANToM question type.
 
@@ -235,11 +236,14 @@ def build_canonarc_prompt(
       info-accessibility binaries; ``without`` drops it to avoid an exact-match target.
     - ``list_mode``: ``turn`` asks for the turn(s) that state the answer; ``span`` asks
       for the contiguous discussion range (FANToM's coarser part/topic label).
+    - ``top_k_episodes``: retrieval budget. ``None`` keeps the historic
+      ``len(turns) + 5`` (i.e. every POV-visible episode); an integer makes CanonArc's
+      episode ranker select a bounded subset, which is what makes the embedder matter.
     """
     del prompt_header  # eval_fantom.py does not prepend prompt_header; keep 1:1 parity
     qtype = qa.get("question_type", "")
     step_query = len(ingested.turns) + 1
-    top_k = len(ingested.turns) + 5
+    top_k = len(ingested.turns) + 5 if top_k_episodes is None else max(1, int(top_k_episodes))
 
     # 1. Omniscient fact questions: exact 1:1 parity with eval_fantom.py
     if qtype == "fact":

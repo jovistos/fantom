@@ -94,11 +94,15 @@ class FantomEvalAgent():
         slice_suffix = format_sample_slice_suffix(max_sets, sample_fraction, sample_seed)
         run_tag = getattr(self.args, "run_tag", None) or ""
         tag_suffix = f"_{run_tag}" if run_tag else ""
-        self.output_filename_suffix = '_{}_input_{}{}{}_cot-{}.json'.format(self.args.conversation_input_type, model_name_suffix, tag_suffix, slice_suffix, self.args.use_cot)
+        # The input label only changes how a run is named (e.g. a `full` split run
+        # labeled `long-context`); the actual prompt context still follows
+        # conversation_input_type. Defaults to the input type when unset.
+        self.input_label = getattr(self.args, "input_label", None) or self.args.conversation_input_type
+        self.output_filename_suffix = '_{}_input_{}{}{}_cot-{}.json'.format(self.input_label, model_name_suffix, tag_suffix, slice_suffix, self.args.use_cot)
         # Cache filename is intentionally unified across --max-sets and --sample-fraction
         # because records are keyed by stable (set_id, question_type, prompt_sha256):
         # running 0.1 -> 0.2 -> 1.0 reuses every previously completed inference.
-        self.cache_filename_suffix = '_{}_input_{}{}_cot-{}.json'.format(self.args.conversation_input_type, model_name_suffix, tag_suffix, self.args.use_cot)
+        self.cache_filename_suffix = '_{}_input_{}{}_cot-{}.json'.format(self.input_label, model_name_suffix, tag_suffix, self.args.use_cot)
         self.sampling_metadata = None
         self.output_dir = getattr(self.args, "output_dir", None) or EVAL_DIR_PATH
         self.progress_file = getattr(self.args, "progress_file", None)
@@ -407,6 +411,14 @@ class FantomEvalAgent():
             dict: A dictionary containing the calculated scores and analysis results.
         """
         report = {'model': self.args.model, 'conversation_input_type': self.args.conversation_input_type}
+        if self.input_label != self.args.conversation_input_type:
+            report['input_label'] = self.input_label
+        canonarc_embedder = getattr(self.args, "canonarc_embedder", None)
+        if canonarc_embedder:
+            report["canonarc_embedder"] = str(canonarc_embedder)
+        canonarc_top_k = getattr(self.args, "canonarc_top_k_episodes", None)
+        if canonarc_top_k:
+            report["canonarc_top_k_episodes"] = int(canonarc_top_k)
         f1_metric = evaluate.load("f1")
         aggregation_target = self.args.aggregation_target + "_id"
         tom_df = df[df['question_type'].str.startswith("tom")].copy()
