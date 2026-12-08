@@ -33,9 +33,9 @@ def test_typo_folding_merges_speaker_variants():
         (3, "Everett", "Good to see you."),
     ]
     speakers = ["Mackenzie", "Scarlett", "Everett"]
-    raw_characters = ["Mackenzie", "Makenzie", "Scarlett", "Scarlet", "Everett", "Everevt", "Everyone"]
+    raw_characters = ["Mackenzie", "Makenzie", "Scarlett", "Scarlet", "Everett", "Everevt", "Evreett", "Everyone"]
     raw_segments = [
-        {"start_turn": 1, "end_turn": 1, "present": ["Makenzie", "Scarlet", "Everevt", "Everyone"]},
+        {"start_turn": 1, "end_turn": 1, "present": ["Makenzie", "Scarlet", "Everevt", "Evreett", "Everyone"]},
         {"start_turn": 2, "end_turn": 3, "present": ["Mackenzie", "Makenzie", "Scarlett", "Everett"]},
     ]
 

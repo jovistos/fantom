@@ -158,7 +158,7 @@ class CanonArcFantomEvalAgent(FantomEvalAgent):
 
         Presence extraction + join/re-entry recap/overhearing linking (LLM I/O) run
         concurrently across ThreadPoolExecutor workers, while final in-memory
-        CanonArcEngine (SQLite) construction runs on the main thread.
+        CanonArc ``World`` (in-memory SQLite) construction runs on the main thread.
         Returns (cache_hits, cache_misses, ingestion_usage_records, presence_validation_records).
         """
         model_name = self.args.model

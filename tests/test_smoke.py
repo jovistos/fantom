@@ -166,6 +166,90 @@ def test_list_resolution_uses_awareness():
     assert "Carol" not in resolved
 
 
+def test_list_resolution_excludes_testimony_indirect_awareness():
+    turns, _speakers = _parse_turns_and_speakers(TRANSCRIPT)
+    characters = ["Alice", "Bob", "Carol"]
+    turn_present = {
+        1: ["Alice", "Bob"],
+        2: ["Alice", "Bob"],
+        3: ["Alice"],
+        4: ["Alice", "Bob", "Carol"],
+        5: ["Alice", "Bob", "Carol"],
+        6: ["Alice", "Bob", "Carol"],
+    }
+    recap_updates = [
+        {
+            "step": 6,
+            "update": {
+                "scope": "chain",
+                "observer_chain": ["char_bob"],
+                "target_type": "episode",
+                "target_key": "turn_3",
+                "status": "active",
+                "source": "testimony",
+                "believed_payload": {"summary": "Alice: The launch is Friday."},
+                "metadata": {"recap_completeness": "full"},
+            },
+        }
+    ]
+    ingested = build_ingested_conversation(turns, characters, turn_present, recap_updates=recap_updates)
+    awareness = ingested.timeline.epistemics.query_awareness(
+        "episode", "turn_3", at_step=7, epistemic_default="closed"
+    )
+    assert "char_alice" in awareness.direct_aware
+    assert "char_bob" in awareness.indirect_aware
+    assert "char_bob" not in awareness.direct_aware
+
+    # Turn-level list resolution must return only direct witnesses, not testimony-briefed characters.
+    qa = {"fact_question": "When is the launch?", "fact_answer": "Friday"}
+    assert resolve_list_response_via_canonarc(ingested, "3", qa=qa, list_mode="turn") == "Alice"
+
+
+def test_belief_prompt_surfaces_gap_recap_refs_and_completeness():
+    turns, _speakers = _parse_turns_and_speakers(TRANSCRIPT)
+    characters = ["Alice", "Bob", "Carol"]
+    turn_present = {
+        1: ["Alice", "Bob"],
+        2: ["Alice", "Bob"],
+        3: ["Alice"],
+        4: ["Alice", "Bob", "Carol"],
+        5: ["Alice", "Bob", "Carol"],
+        6: ["Alice", "Bob", "Carol"],
+    }
+    for completeness, gap_phrase, line_prefix in (
+        ("full", "; fully reported at Turn 6]", "[Fully reported at Turn 6 (secondhand)]:"),
+        ("partial", "; partially reported at Turn 6]", "[Partially reported at Turn 6 (secondhand)]:"),
+    ):
+        recap_updates = [
+            {
+                "step": 6,
+                "update": {
+                    "scope": "chain",
+                    "observer_chain": ["char_bob"],
+                    "target_type": "episode",
+                    "target_key": "turn_3",
+                    "status": "active",
+                    "source": "testimony",
+                    "believed_payload": {"summary": "The launch is Friday."},
+                    "metadata": {"recap_completeness": completeness},
+                },
+            }
+        ]
+        ingested = build_ingested_conversation(turns, characters, turn_present, recap_updates=recap_updates)
+        qa = {
+            "set_id": "conv-1",
+            "question_type": "tom:belief:inaccessible",
+            "tom_type": "first-order",
+            "question": "What does Bob believe the launch day is?",
+            "context": TRANSCRIPT,
+            "fact_question": "When is the launch?",
+            "fact_answer": "Friday",
+        }
+        prompt = build_canonarc_prompt(ingested, qa)
+        assert f"[Turn 3: 1 turn occurred while Bob was absent/unobserved{gap_phrase}" in prompt
+        assert f"{line_prefix} The launch is Friday." in prompt
+
+
 def test_turn_list_prompt_allows_distributed_answers():
     ingested = _ingested()
     base_qa = {

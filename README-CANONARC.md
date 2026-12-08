@@ -30,7 +30,7 @@ code or fighting merges with upstream FANToM.
 │   ├── model_openai_compat.py  # DeepSeek / Gemini / OpenAI / LM Studio backend
 │   ├── dialogue.py             # transcript parsing
 │   ├── presence.py             # presence cache + validation
-│   ├── ingestion.py            # conversation -> in-memory CanonArc engine
+│   ├── ingestion.py            # conversation -> in-memory CanonArc World/Timeline
 │   ├── prompts.py              # CanonArc-projected prompts
 │   ├── list_resolution.py      # turn answers -> query_awareness()
 │   ├── agent.py                # CanonArcFantomEvalAgent

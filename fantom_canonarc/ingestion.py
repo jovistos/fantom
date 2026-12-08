@@ -1,4 +1,4 @@
-"""Turn FANToM conversations into in-memory CanonArc engines.
+"""Turn FANToM conversations into in-memory CanonArc worlds.
 
 Pipeline per conversation:
 
@@ -7,9 +7,9 @@ Pipeline per conversation:
 3. link join/re-entry recaps and overhearing via CanonArc's helper (LLM),
 4. commit each turn as an episode so CanonArc can answer POV queries.
 
-The engine is intentionally in-memory and per-conversation; the FANToM
-benchmark is read-only and we only need the epistemic state while building
-prompts.
+The ``World``/``Timeline`` pair is intentionally in-memory and per-conversation;
+the FANToM benchmark is read-only and we only need the epistemic state while
+building prompts.
 """
 
 from __future__ import annotations
@@ -18,14 +18,18 @@ from dataclasses import dataclass
 from typing import Any
 
 from canonarc import (
-    CanonArcEngine,
-    ConversationalPreset,
     EntityRecord,
-    EpisodeRecord,
+    EpisodeInput,
     EpistemicUpdate,
     StepDelta,
-    link_recap_or_overhearing,
+    Timeline,
+    World,
+    WorldPlugins,
 )
+from canonarc.analysis import link_recap_or_overhearing
+from canonarc.engine import FuzzyEntityGuardConfig, find_fuzzy_entity_match
+from canonarc.models import EntityInput
+from canonarc.presets import conversational_config
 
 from fantom_canonarc.dialogue import (
     _char_id,
@@ -46,7 +50,8 @@ from fantom_canonarc.structured import (
 
 @dataclass
 class IngestedConversation:
-    engine: CanonArcEngine
+    world: World
+    timeline: Timeline
     turns: list[tuple[int, str, str]]
     characters: list[str]
     name_to_id: dict[str, str]
@@ -70,32 +75,50 @@ def _levenshtein_le_1(a: str, b: str) -> bool:
     return True
 
 
+_SPEAKER_FUZZY_GUARD = FuzzyEntityGuardConfig(
+    max_edit_distance=1,
+    mode="canonicalize",
+    min_length=4,
+    same_initial=True,
+    same_kind=True,
+    record_alias=False,
+)
+
+
 def _canonicalize_presence_name(
     raw_name: str,
     speakers: list[str],
     canonical_by_lower: dict[str, str],
+    speaker_entities: list[EntityRecord] | None = None,
 ) -> str:
     """Resolve a raw presence name to a canonical character spelling.
 
-    Exact case-insensitive matches win first. Otherwise, if the name is not an
-    actual speaker and has a unique speaker at Levenshtein distance <= 1 with
-    the same initial letter, fold it into that canonical speaker spelling
-    (e.g. Makenzie -> Mackenzie, Scarlet -> Scarlett, Everevt -> Everett).
+    Exact case-insensitive matches win first. Otherwise, delegates to CanonArc's
+    ``find_fuzzy_entity_match`` (Damerau-Levenshtein distance <= 1, same initial
+    letter, unique match) against canonical speaker entities so non-speaker typos
+    fold cleanly (e.g. Makenzie -> Mackenzie, Scarlet -> Scarlett, Everevt -> Everett)
+    while distinct real speakers (e.g. Erik and Erika) remain separate.
     """
     cleaned = raw_name.strip()
     lower = cleaned.lower()
     if lower in canonical_by_lower:
         return canonical_by_lower[lower]
-    if len(lower) >= 2:
-        initial = lower[0]
-        matches = [
-            s
-            for s in speakers
-            if s and s[0].lower() == initial and _levenshtein_le_1(lower, s.lower())
-        ]
-        if len(matches) == 1:
-            canonical_by_lower[lower] = matches[0]
-            return matches[0]
+    entities = (
+        speaker_entities
+        if speaker_entities is not None
+        else [EntityRecord(entity_id=_char_id(s), canonical_name=s, kind="character") for s in speakers if s]
+    )
+    match = find_fuzzy_entity_match(
+        _char_id(cleaned),
+        cleaned,
+        "character",
+        entities,
+        (),
+        _SPEAKER_FUZZY_GUARD,
+    )
+    if match is not None and match.action == "canonicalized":
+        canonical_by_lower[lower] = match.matched_name
+        return match.matched_name
     canonical_by_lower[lower] = cleaned
     return cleaned
 
@@ -109,15 +132,18 @@ def _canonicalize_presence_segments(
     """Canonicalize extracted character names and build ``(all_chars, turn_present)``."""
     # Build canonical character list (preserve case from speakers where possible;
     # filter out collective non-character labels like "Everyone" unless actually a speaker;
-    # fold non-speaker typos within Levenshtein distance <= 1 and same initial letter).
+    # fold non-speaker typos via CanonArc's fuzzy entity guard against speakers).
     speaker_lowers = {s.lower() for s in speakers}
     canonical_by_lower: dict[str, str] = {s.lower(): s for s in speakers}
+    speaker_entities = [
+        EntityRecord(entity_id=_char_id(s), canonical_name=s, kind="character") for s in speakers if s
+    ]
     for c in raw_characters:
         if isinstance(c, str) and c.strip():
             cl = c.strip().lower()
             if cl in NON_CHARACTER_LABELS and cl not in speaker_lowers:
                 continue
-            _canonicalize_presence_name(c, speakers, canonical_by_lower)
+            _canonicalize_presence_name(c, speakers, canonical_by_lower, speaker_entities)
 
     all_chars = list(dict.fromkeys(canonical_by_lower.values()))
     turn_present: dict[int, list[str]] = {}
@@ -131,7 +157,7 @@ def _canonicalize_presence_segments(
                 pl = p.strip().lower()
                 if pl in NON_CHARACTER_LABELS and pl not in speaker_lowers:
                     continue
-                canon = _canonicalize_presence_name(p, speakers, canonical_by_lower)
+                canon = _canonicalize_presence_name(p, speakers, canonical_by_lower, speaker_entities)
                 if canon not in all_chars:
                     all_chars.append(canon)
                 if canon not in present_clean:
@@ -239,7 +265,7 @@ def _extract_recap_updates_for_conversation(
     Runs only on turns where a previously absent participant joins or re-enters,
     using a 2-turn window [t, t+1] so both overhearing on turn t and immediate
     group recaps on turn t+1 are captured in a single lightweight LLM call.
-    Builds a thread-local in-memory CanonArcEngine so it is safe inside ThreadPoolExecutor.
+    Builds a thread-local in-memory CanonArc world so it is safe inside ThreadPoolExecutor.
     """
     recap_usage: dict[str, Any] = {
         "llm_calls": 0,
@@ -304,6 +330,11 @@ def _extract_recap_updates_for_conversation(
         if not joining_ids:
             continue
 
+        prior_turns: list[str] = []
+        if t_join - 1 in turns_by_num:
+            spk_p, utt_p = turns_by_num[t_join - 1]
+            prior_turns.append(f"[Turn {t_join - 1}] {spk_p}: {utt_p}")
+
         spk_j, utt_j = turns_by_num[t_join]
         window_lines = [f"[Turn {t_join}] {spk_j}: {utt_j}"]
         # Include the immediate reply turn (t+1) when available so briefings/recaps
@@ -314,13 +345,14 @@ def _extract_recap_updates_for_conversation(
         window_text = "\n".join(window_lines)
 
         updates = link_recap_or_overhearing(
-            ingested.engine,
+            ingested.timeline,
             step=t_join,
             turn_text=window_text,
             client=_linker_client,
             joining_participants=joining_ids,
             present_participants=present_ids,
             max_candidate_episodes=max_t,
+            prior_turns=prior_turns,
             apply=True,
             max_tokens=4096,
             temperature=0.0,
@@ -349,17 +381,23 @@ def build_ingested_conversation(
     characters: list[str],
     turn_present: dict[int, list[str]],
     recap_updates: list[dict[str, Any]] | None = None,
+    embedder: Any | None = None,
 ) -> IngestedConversation:
-    """Populate an in-memory CanonArcEngine from parsed turns, presence segments, and optional recap links."""
-    engine = CanonArcEngine(
+    """Populate an in-memory CanonArc ``World``/``Timeline`` from parsed turns.
+
+    Presence segments and optional recap links are committed as Tier 6 episodes;
+    ``ExplicitWitnessPolicy`` compiles each episode's witnesses into common
+    knowledge so first-, second-, and Nth-order POV queries resolve directly.
+
+    ``embedder`` selects CanonArc's internal retrieval embedder (default:
+    ``OfflineNgramEmbedder``); see :mod:`fantom_canonarc.embeddings`.
+    """
+    world = World(
         ":memory:",
-        preset=ConversationalPreset(
-            order_episodes_by="step",
-            show_awareness=False,
-            show_ignorant=False,
-        ),
-        epistemic_default="closed",
+        policy=conversational_config(epistemic_default="closed"),
+        plugins=WorldPlugins(embedder=embedder),
     )
+    timeline = world.timeline("main")
     name_to_id: dict[str, str] = {}
     id_to_name: dict[str, str] = {}
 
@@ -367,22 +405,22 @@ def build_ingested_conversation(
         cid = _char_id(name)
         name_to_id[name] = cid
         id_to_name[cid] = name
-        engine.register_entity(
-            EntityRecord(entity_id=cid, canonical_name=name),
+        timeline.entities.register(
+            EntityInput(entity_id=cid, canonical_name=name, kind="character"),
             step=0,
         )
 
-    # Commit each turn as a Tier 6 EpisodeRecord whose witnesses compile into CanonArc
+    # Commit each turn as a Tier 6 episode whose witnesses compile into CanonArc
     # common knowledge (scope="group") for automatic 1st-, 2nd-, and Nth-order POV resolution.
     for t, spk, utt in turns:
         present_names = turn_present[t]
         witness_ids = [name_to_id[p] for p in present_names if p in name_to_id]
         spk_ids = [name_to_id[s] for s in split_speaker_label(spk) if s in name_to_id]
-        engine.commit_step(
+        timeline.commit_step(
             step=t,
             delta=StepDelta(
                 episodes=[
-                    EpisodeRecord(
+                    EpisodeInput(
                         episode_id=f"turn_{t}",
                         predicate="utterance",
                         summary=f"{spk}: {utt}",
@@ -408,10 +446,11 @@ def build_ingested_conversation(
                 except Exception:  # noqa: BLE001,S112 - skip malformed cache rows
                     continue
         for step in sorted(by_step):
-            engine.record_epistemics(step, by_step[step])
+            timeline.epistemics.record(step, by_step[step])
 
     return IngestedConversation(
-        engine=engine,
+        world=world,
+        timeline=timeline,
         turns=turns,
         characters=characters,
         name_to_id=name_to_id,
@@ -453,8 +492,9 @@ def ingest_conversation_into_canonarc(
     *,
     model_name: str | None = None,
     presence_cache: PresenceSegmentCache | None = None,
+    embedder: Any | None = None,
 ) -> IngestedConversation:
-    """Ingest a FANToM conversation into an in-memory CanonArcEngine with strict closed-world epistemics."""
+    """Ingest a FANToM conversation into an in-memory CanonArc world with strict closed-world epistemics."""
     turns, speakers = _parse_turns_and_speakers(context)
     ctx_hash = context_sha256(context)
     cached = (
@@ -481,4 +521,6 @@ def ingest_conversation_into_canonarc(
                 validation=validate_presence_segments(turns, characters, turn_present),
             )
 
-    return build_ingested_conversation(turns, characters, turn_present, recap_updates=recap_updates)
+    return build_ingested_conversation(
+        turns, characters, turn_present, recap_updates=recap_updates, embedder=embedder
+    )
