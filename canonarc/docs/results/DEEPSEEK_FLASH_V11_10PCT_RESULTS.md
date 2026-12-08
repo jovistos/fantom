@@ -239,33 +239,33 @@ Counts are API-reported; token totals include the one-time CanonArc ingestion.
 ## 10. Reproduce
 
 ```bash
-export HF_METRICS_CACHE=$PWD/data/tmp/hf_metrics
+export HF_METRICS_CACHE=$PWD/canonarc/outputs/tmp/hf_metrics
 
 # No-think, both modes, 10% slice, CanonArc v11
-python run_benchmark.py --model deepseek-flash \
+python canonarc/scripts/run_benchmark.py --model deepseek-flash \
   --sample-fraction 0.1 --sample-seed 99 --no-think \
   --canonarc-version v11 --batch-size 16 --max-workers 16 \
   --modes raw canonarc --run-tag nothink_v11 \
-  --cache-root data/cache/v11_ds
+  --cache-root canonarc/outputs/cache/v11_ds
 
 # Reasoning low, both modes, same slice / version
-python run_benchmark.py --model deepseek-flash \
+python canonarc/scripts/run_benchmark.py --model deepseek-flash \
   --sample-fraction 0.1 --sample-seed 99 --reasoning-effort low \
   --canonarc-version v11 --batch-size 16 --max-workers 16 \
   --modes raw canonarc --run-tag reason-low_v11 \
-  --cache-root data/cache/v11_ds
+  --cache-root canonarc/outputs/cache/v11_ds
 ```
 
 No `--canonarc-embedder` flag: the default offline n-gram embedder is used.
 
 **Artifacts**
 
-- `data/cache/v11_ds/deepseek-flash_nothink_short/` (raw + `canonarc_v11/`)
-- `data/cache/v11_ds/deepseek-flash_reason-low_short/` (raw + `canonarc_v11/`)
-- raw reports: `data/results/REPORT_short_input_deepseek-flash_{nothink,reason-low}_v11_strat0.1_s99_cot-False.json`
-- CanonArc reports: `data/results/REPORT_short_input_deepseek-flash_canonarc_v11_{nothink,reason-low}_v11_strat0.1_s99_cot-False.json`
+- `canonarc/outputs/cache/v11_ds/deepseek-flash_nothink_short/` (raw + `canonarc_v11/`)
+- `canonarc/outputs/cache/v11_ds/deepseek-flash_reason-low_short/` (raw + `canonarc_v11/`)
+- raw reports: `canonarc/outputs/results/REPORT_short_input_deepseek-flash_{nothink,reason-low}_v11_strat0.1_s99_cot-False.json`
+- CanonArc reports: `canonarc/outputs/results/REPORT_short_input_deepseek-flash_canonarc_v11_{nothink,reason-low}_v11_strat0.1_s99_cot-False.json`
 - control/token/usage companions share the same stems with `control_task_report_` / `TOKEN_STATS_` / `USAGE_` prefixes
-- logs: `data/logs/deepseek_v11_{nothink,reasonlow}.log`
+- logs: `canonarc/outputs/logs/deepseek_v11_{nothink,reasonlow}.log`
 
 Prior DeepSeek write-ups: [v1 no-think](DEEPSEEK_FLASH_0.1_RESULTS.md),
 [v2 no-think](DEEPSEEK_FLASH_0.1_V2_RESULTS.md),

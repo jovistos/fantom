@@ -75,13 +75,13 @@ DeepSeek + CanonArc is the only configuration that loses control `ALL*`: it halv
 
 ```bash
 # DeepSeek Flash, 10% stratified slice, no thinking, raw + CanonArc v4
-python run_benchmark.py --model deepseek-flash \
+python canonarc/scripts/run_benchmark.py --model deepseek-flash \
   --sample-fraction 0.1 --sample-seed 99 --no-think \
   --canonarc-version v4 --batch-size 10 --max-workers 10 \
   --modes raw canonarc
 ```
 
-Artifacts: `data/results/REPORT_short_input_deepseek-flash_nothink_strat0.1_s99_cot-False.json`, `data/results/REPORT_short_input_deepseek-flash_canonarc_v4_nothink_strat0.1_s99_cot-False.json`, and the matched Qwen re-scores under `data/results/matched_0.1/`.
+Artifacts: `canonarc/outputs/results/REPORT_short_input_deepseek-flash_nothink_strat0.1_s99_cot-False.json`, `canonarc/outputs/results/REPORT_short_input_deepseek-flash_canonarc_v4_nothink_strat0.1_s99_cot-False.json`, and the matched Qwen re-scores under `canonarc/outputs/results/matched_0.1/`.
 
 Reasoning-low companion: [DEEPSEEK_FLASH_0.1_REASONLOW_RESULTS.md](DEEPSEEK_FLASH_0.1_REASONLOW_RESULTS.md).
 

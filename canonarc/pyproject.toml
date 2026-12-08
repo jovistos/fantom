@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "fantom-canonarc"
 version = "0.1.0"
 description = "CanonArc epistemic/POV evaluation harness for the FANToM benchmark"
-readme = "README-CANONARC.md"
+readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 authors = [{ name = "FANToM CanonArc integration" }]
@@ -39,12 +39,13 @@ fantom-doctor = "fantom_canonarc.doctor:main"
 
 [tool.setuptools]
 # Only the integration package is installed. The upstream FANToM tree stays at
-# the repo root and is made importable by fantom_canonarc.config.
+# the repo root (two levels up) and is made importable by fantom_canonarc.config.
 packages = ["fantom_canonarc"]
 
 [tool.uv.sources]
-# `uv sync` should use the sibling checkout instead of PyPI.
-canonarc = { path = "../canonarc", editable = true }
+# `uv sync` should use the sibling CanonArc library checkout instead of PyPI.
+# This project file lives in <repo>/canonarc/, so the sibling is `../../canonarc`.
+canonarc = { path = "../../canonarc", editable = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

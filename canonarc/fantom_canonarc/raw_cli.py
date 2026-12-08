@@ -108,7 +108,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--output-dir",
         type=str,
         default=None,
-        help=("directory to save/resume model responses, reports, and token stats (defaults to data/results)"),
+        help=(
+            "directory to save/resume model responses, reports, and token stats "
+            "(defaults to canonarc/outputs/results)"
+        ),
     )
     parser.add_argument(
         "--progress-file",

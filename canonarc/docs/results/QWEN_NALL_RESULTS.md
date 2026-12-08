@@ -2,7 +2,7 @@
 
 > **Scope.** This document presents every transferred `qwen/qwen3.8-27b` run at **`n=ALL` = 870 sets / 12,832 questions**, in both **raw** and **`canonarc` v4** evaluation modes, across two generation regimes: **LM Studio thinking disabled (`--no-think`)** and **`reasoning_effort=low`**. The `n=100` thinking runs and all other models were deliberately **not** transferred.
 >
-> **Provenance.** Copied byte-for-byte from `../fantom_old` on **2026-12-02**; verified with `diff -r` and SHA-256 (see §10). The new repository's resumable cache layout (`data/cache/<model_tag>/<mode>/`) and report layout (`data/results/`) are unchanged by the transfer, so the new harness can resume/audit these runs directly.
+> **Provenance.** Copied byte-for-byte from `../fantom_old` on **2026-12-02**; verified with `diff -r` and SHA-256 (see §10). The new repository's resumable cache layout (`canonarc/outputs/cache/<model_tag>/<mode>/`) and report layout (`canonarc/outputs/results/`) are unchanged by the transfer, so the new harness can resume/audit these runs directly.
 
 **Headline (inaccessible scenario, `ALL*` / `ALL`):** no-think raw **0.5 / 1.7** → `canonarc` **36.8 / 40.2**; low effort raw **0.2 / 0.2** → `canonarc` **49.4 / 60.4**. The strongest transferred configuration is **`canonarc` + `reasoning_effort=low`**.
 
@@ -12,10 +12,10 @@
 
 | Run | Generation | Mode | Cache directory | QA responses |
 | :--- | :--- | :--- | :--- | ---: |
-| Raw · no-think | `no-think` | raw | [`data/cache/qwen3.8-27b_4b_nothink_short/raw/`](data/cache/qwen3.8-27b_4b_nothink_short/raw/) | 12,832 |
-| CanonArc · no-think | `no-think` | canonarc v4 | [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/) | 12,832 |
-| Raw · effort low | `reasoning_effort=low` | raw | [`data/cache/qwen3.8-27b_4b_reason-low_short/raw/`](data/cache/qwen3.8-27b_4b_reason-low_short/raw/) | 12,832 |
-| CanonArc · effort low | `reasoning_effort=low` | canonarc v4 | [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/) | 12,832 |
+| Raw · no-think | `no-think` | raw | [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/) | 12,832 |
+| CanonArc · no-think | `no-think` | canonarc v4 | [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/) | 12,832 |
+| Raw · effort low | `reasoning_effort=low` | raw | [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/) | 12,832 |
+| CanonArc · effort low | `reasoning_effort=low` | canonarc v4 | [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/) | 12,832 |
 
 Each run directory contains the complete inference record:
 
@@ -26,7 +26,7 @@ Each run directory contains the complete inference record:
 - `USAGE_*.json` and `TOKEN_STATS_*.json` — exact token accounting and distributions;
 - `presence_cache/` (`canonarc` only) — 369 per-conversation presence masks and validation records.
 
-The same four JSON report families are also mirrored into `data/results/` (the harness's normal report-sync behaviour), alongside the two author-written comparison notes [`COMPARISON_qwen3.8-27b_nothink_all.md`](data/results/COMPARISON_qwen3.8-27b_nothink_all.md) and [`COMPARISON_qwen3.8-27b_reason-low_all.md`](data/results/COMPARISON_qwen3.8-27b_reason-low_all.md).
+The same four JSON report families are also mirrored into `canonarc/outputs/results/` (the harness's normal report-sync behaviour), alongside the two author-written comparison notes [`COMPARISON_qwen3.8-27b_nothink_all.md`](canonarc/outputs/results/COMPARISON_qwen3.8-27b_nothink_all.md) and [`COMPARISON_qwen3.8-27b_reason-low_all.md`](canonarc/outputs/results/COMPARISON_qwen3.8-27b_reason-low_all.md).
 
 **Run configuration (all four runs):** `qwen/qwen3.8-27b` `Q4_K_M` (`4b`), local LM Studio, `short` conversation input, `--batch-size 10 --max-workers 10`, 10 parallel slots, 37,120-token context, `canonarc` `v4` variants `strict` / `marked` / `with` / `turn`.
 
@@ -193,7 +193,7 @@ Per question: raw **1.32 s → 2.56 s**; `canonarc` **1.70 s → 3.10 s**.
 
 ## 8. Scoring audits
 
-The audit numbers below come from the two copied comparison notes ([`COMPARISON_qwen3.8-27b_nothink_all.md`](data/results/COMPARISON_qwen3.8-27b_nothink_all.md), [`COMPARISON_qwen3.8-27b_reason-low_all.md`](data/results/COMPARISON_qwen3.8-27b_reason-low_all.md)); they are not fields in the `REPORT_*.json` files.
+The audit numbers below come from the two copied comparison notes ([`COMPARISON_qwen3.8-27b_nothink_all.md`](canonarc/outputs/results/COMPARISON_qwen3.8-27b_nothink_all.md), [`COMPARISON_qwen3.8-27b_reason-low_all.md`](canonarc/outputs/results/COMPARISON_qwen3.8-27b_reason-low_all.md)); they are not fields in the `REPORT_*.json` files.
 
 ### 8.1 Multiple-choice: upstream rule vs strict first commitment
 
@@ -259,7 +259,7 @@ Counts of diagnosed failure modes from the report's `wrong_reasons:freq` blocks.
 **Verification performed on transfer:**
 
 - `diff -r` between source and destination cache trees: **identical** for both model tags.
-- File counts: **383** files in each model cache tree; 16 report JSONs + 2 comparison MDs in `data/results/`.
+- File counts: **383** files in each model cache tree; 16 report JSONs + 2 comparison MDs in `canonarc/outputs/results/`.
 - `cmp` of all 18 report/comparison files against the source: **identical**.
 - Dataset `data/fantom/fantom_v1.json`: SHA-256 `6a898e95df9fa48608232e45a8eb8f531e4d633aaf1a023a2b910991a6bc7c6e` in both trees.
 
@@ -267,12 +267,12 @@ Counts of diagnosed failure modes from the report's `wrong_reasons:freq` blocks.
 
 | Artifact | SHA-256 |
 | :--- | :--- |
-| [`REPORT_short_input_qwen3.8-27b_nothink_cot-False.json`](data/results/REPORT_short_input_qwen3.8-27b_nothink_cot-False.json) | `ae6ce389b9991903443dd4c803e0f493b5b1f0ee32311984f954b996fda02dff` |
-| [`REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](data/results/REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | `7bc61a0a0cc58c4ef26bad2b2be87d2f99124045776b9d131a025da00097afd5` |
-| [`REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json`](data/results/REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json) | `4de710c8256da2cb75bf268c262a2fe3b1ec67980aa403a44cb75be0e33b8780` |
-| [`REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](data/results/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | `339d0eb4ec32f80a26e7d8945754c48a8d7d4c9c8b21c6ced9a4a042d3b0485e` |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/manifest.json`](data/cache/qwen3.8-27b_4b_nothink_short/manifest.json) | `bd0782da2b338a33d38813b421a103661bb404491b0f538cd43a02e72a8c2784` |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/manifest.json`](data/cache/qwen3.8-27b_4b_reason-low_short/manifest.json) | `c14492d2773fb8884eaececd73b1ecc6e70e1f163149c2eab2678d59074bafc0` |
+| [`REPORT_short_input_qwen3.8-27b_nothink_cot-False.json`](canonarc/outputs/results/REPORT_short_input_qwen3.8-27b_nothink_cot-False.json) | `ae6ce389b9991903443dd4c803e0f493b5b1f0ee32311984f954b996fda02dff` |
+| [`REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](canonarc/outputs/results/REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | `7bc61a0a0cc58c4ef26bad2b2be87d2f99124045776b9d131a025da00097afd5` |
+| [`REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json`](canonarc/outputs/results/REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json) | `4de710c8256da2cb75bf268c262a2fe3b1ec67980aa403a44cb75be0e33b8780` |
+| [`REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](canonarc/outputs/results/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | `339d0eb4ec32f80a26e7d8945754c48a8d7d4c9c8b21c6ced9a4a042d3b0485e` |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/manifest.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/manifest.json) | `bd0782da2b338a33d38813b421a103661bb404491b0f538cd43a02e72a8c2784` |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/manifest.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/manifest.json) | `c14492d2773fb8884eaececd73b1ecc6e70e1f163149c2eab2678d59074bafc0` |
 
 ## Appendix A — complete inaccessible-scenario report
 
@@ -387,38 +387,38 @@ Every numeric field in the four `control_task_report_*.json` files.
 
 | Path | Bytes | Description |
 | :--- | ---: | :--- |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/raw/model_responses_short_input_qwen3.8-27b_nothink_cot-False.jsonl`](data/cache/qwen3.8-27b_4b_nothink_short/raw/model_responses_short_input_qwen3.8-27b_nothink_cot-False.jsonl) | 60,722,450 | per-question inference cache |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/raw/evaluated_responses_short_input_qwen3.8-27b_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/raw/evaluated_responses_short_input_qwen3.8-27b_nothink_cot-False.json) | 113,359,708 | scored records |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/raw/REPORT_short_input_qwen3.8-27b_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/raw/REPORT_short_input_qwen3.8-27b_nothink_cot-False.json) | 2,950 | aggregate report |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/raw/control_task_report_short_input_qwen3.8-27b_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/raw/control_task_report_short_input_qwen3.8-27b_nothink_cot-False.json) | 2,827 | control-task report |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/raw/USAGE_short_input_qwen3.8-27b_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/raw/USAGE_short_input_qwen3.8-27b_nothink_cot-False.json) | 461 | token usage |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_nothink_cot-False.json) | 14,231 | token distribution |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.jsonl`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.jsonl) | 50,778,044 | per-question inference cache |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 112,814,505 | scored records |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 2,920 | aggregate report |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 2,856 | control-task report |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 1,126 | token usage |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 15,371 | token distribution |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/raw/model_responses_short_input_qwen3.8-27b_reason-low_cot-False.jsonl`](data/cache/qwen3.8-27b_4b_reason-low_short/raw/model_responses_short_input_qwen3.8-27b_reason-low_cot-False.jsonl) | 86,634,427 | per-question inference cache |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/raw/evaluated_responses_short_input_qwen3.8-27b_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/raw/evaluated_responses_short_input_qwen3.8-27b_reason-low_cot-False.json) | 116,612,415 | scored records |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/raw/REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/raw/REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json) | 2,907 | aggregate report |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/raw/control_task_report_short_input_qwen3.8-27b_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/raw/control_task_report_short_input_qwen3.8-27b_reason-low_cot-False.json) | 2,831 | control-task report |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/raw/USAGE_short_input_qwen3.8-27b_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/raw/USAGE_short_input_qwen3.8-27b_reason-low_cot-False.json) | 475 | token usage |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_reason-low_cot-False.json) | 14,534 | token distribution |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.jsonl`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.jsonl) | 79,915,850 | per-question inference cache |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 116,209,253 | scored records |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 2,919 | aggregate report |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 2,829 | control-task report |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 1,102 | token usage |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 15,765 | token distribution |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/manifest.json`](data/cache/qwen3.8-27b_4b_nothink_short/manifest.json) | 589 | run manifest / flags / timestamps |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/progress.json`](data/cache/qwen3.8-27b_4b_nothink_short/progress.json) | 265 | completion progress |
-| [`data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/presence_cache/`](data/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/presence_cache/) | 618,339 | presence masks (369 files) |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/manifest.json`](data/cache/qwen3.8-27b_4b_reason-low_short/manifest.json) | 612 | run manifest / flags / timestamps |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/progress.json`](data/cache/qwen3.8-27b_4b_reason-low_short/progress.json) | 265 | completion progress |
-| [`data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/presence_cache/`](data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/presence_cache/) | 1,152,905 | presence masks (369 files) |
-| [`data/results/COMPARISON_qwen3.8-27b_nothink_all.md`](data/results/COMPARISON_qwen3.8-27b_nothink_all.md) | 5,514 | author comparison note |
-| [`data/results/COMPARISON_qwen3.8-27b_reason-low_all.md`](data/results/COMPARISON_qwen3.8-27b_reason-low_all.md) | 5,069 | author comparison note |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/model_responses_short_input_qwen3.8-27b_nothink_cot-False.jsonl`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/model_responses_short_input_qwen3.8-27b_nothink_cot-False.jsonl) | 60,722,450 | per-question inference cache |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/evaluated_responses_short_input_qwen3.8-27b_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/evaluated_responses_short_input_qwen3.8-27b_nothink_cot-False.json) | 113,359,708 | scored records |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/REPORT_short_input_qwen3.8-27b_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/REPORT_short_input_qwen3.8-27b_nothink_cot-False.json) | 2,950 | aggregate report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/control_task_report_short_input_qwen3.8-27b_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/control_task_report_short_input_qwen3.8-27b_nothink_cot-False.json) | 2,827 | control-task report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/USAGE_short_input_qwen3.8-27b_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/USAGE_short_input_qwen3.8-27b_nothink_cot-False.json) | 461 | token usage |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_nothink_cot-False.json) | 14,231 | token distribution |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.jsonl`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.jsonl) | 50,778,044 | per-question inference cache |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 112,814,505 | scored records |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 2,920 | aggregate report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 2,856 | control-task report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 1,126 | token usage |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_nothink_cot-False.json) | 15,371 | token distribution |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/model_responses_short_input_qwen3.8-27b_reason-low_cot-False.jsonl`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/model_responses_short_input_qwen3.8-27b_reason-low_cot-False.jsonl) | 86,634,427 | per-question inference cache |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/evaluated_responses_short_input_qwen3.8-27b_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/evaluated_responses_short_input_qwen3.8-27b_reason-low_cot-False.json) | 116,612,415 | scored records |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/REPORT_short_input_qwen3.8-27b_reason-low_cot-False.json) | 2,907 | aggregate report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/control_task_report_short_input_qwen3.8-27b_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/control_task_report_short_input_qwen3.8-27b_reason-low_cot-False.json) | 2,831 | control-task report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/USAGE_short_input_qwen3.8-27b_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/USAGE_short_input_qwen3.8-27b_reason-low_cot-False.json) | 475 | token usage |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/raw/TOKEN_STATS_short_input_qwen3.8-27b_reason-low_cot-False.json) | 14,534 | token distribution |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.jsonl`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/model_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.jsonl) | 79,915,850 | per-question inference cache |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 116,209,253 | scored records |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 2,919 | aggregate report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/control_task_report_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 2,829 | control-task report |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/USAGE_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 1,102 | token usage |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/TOKEN_STATS_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json) | 15,765 | token distribution |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/manifest.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/manifest.json) | 589 | run manifest / flags / timestamps |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/progress.json`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/progress.json) | 265 | completion progress |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/presence_cache/`](canonarc/outputs/cache/qwen3.8-27b_4b_nothink_short/canonarc_v4/presence_cache/) | 618,339 | presence masks (369 files) |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/manifest.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/manifest.json) | 612 | run manifest / flags / timestamps |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/progress.json`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/progress.json) | 265 | completion progress |
+| [`canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/presence_cache/`](canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/presence_cache/) | 1,152,905 | presence masks (369 files) |
+| [`canonarc/outputs/results/COMPARISON_qwen3.8-27b_nothink_all.md`](canonarc/outputs/results/COMPARISON_qwen3.8-27b_nothink_all.md) | 5,514 | author comparison note |
+| [`canonarc/outputs/results/COMPARISON_qwen3.8-27b_reason-low_all.md`](canonarc/outputs/results/COMPARISON_qwen3.8-27b_reason-low_all.md) | 5,069 | author comparison note |
 
 ## Reproduce
 
@@ -426,19 +426,19 @@ From the repository root, with the local LM Studio server running:
 
 ```bash
 # no-think: raw + canonarc v4
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --no-think --run-tag nothink --canonarc-version v4 \
     --conversation-input-type short --batch-size 10 --max-workers 10
 
 # low effort: raw + canonarc v4
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --reasoning-effort low --canonarc-version v4 \
     --conversation-input-type short --batch-size 10 --max-workers 10
 
 # status of a cached run
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --no-think --canonarc-version v4 --status
 ```
 
-Reports are synced to `data/results/` automatically; the per-model cache retains the resumable JSONL and evaluated records.
+Reports are synced to `canonarc/outputs/results/` automatically; the per-model cache retains the resumable JSONL and evaluated records.
 

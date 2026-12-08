@@ -144,7 +144,7 @@ sets).
 
 ```bash
 # LM Studio: google/gemma-4-12b, 32768 ctx, 4 parallel slots
-HF_HOME=$PWD/data/hf_cache .venv/bin/python run_benchmark.py \
+HF_HOME=$PWD/canonarc/outputs/hf_cache .venv/bin/python canonarc/scripts/run_benchmark.py \
     --model local/google/gemma-4-12b --quant 4b \
     --reasoning-effort off \
     --conversation-input-type full --input-label long-context \
@@ -159,14 +159,14 @@ selects the full transcript. Without the label the same run would be written as
 
 ## 7. Artifacts
 
-- Reports: [`REPORT_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json`](data/results/REPORT_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json),
-  [`REPORT_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json`](data/results/REPORT_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json)
-- Control: [`control_task_report_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json`](data/results/control_task_report_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json),
-  [`control_task_report_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json`](data/results/control_task_report_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json)
+- Reports: [`REPORT_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json`](canonarc/outputs/results/REPORT_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json),
+  [`REPORT_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json`](canonarc/outputs/results/REPORT_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json)
+- Control: [`control_task_report_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json`](canonarc/outputs/results/control_task_report_long-context_input_gemma-4-12b_reason-off_strat0.1_s99_cot-False.json),
+  [`control_task_report_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json`](canonarc/outputs/results/control_task_report_long-context_input_gemma-4-12b_canonarc_v11_reason-off_strat0.1_s99_cot-False.json)
 - Usage / token stats: `USAGE_*` and `TOKEN_STATS_*` with the same suffixes.
-- Cache: `data/cache/gemma-4-12b_4b_reason-off_long-context/{raw,canonarc_v11}/`
+- Cache: `canonarc/outputs/cache/gemma-4-12b_4b_reason-off_long-context/{raw,canonarc_v11}/`
   (responses, evaluated responses, presence cache).
-- Log: `data/logs/gemma_10pct_long-context_nothink.log`.
+- Log: `canonarc/outputs/logs/gemma_10pct_long-context_nothink.log`.
 
 ## 8. Bottom line
 

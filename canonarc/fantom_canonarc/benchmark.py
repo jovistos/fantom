@@ -1,7 +1,7 @@
 """Reusable, resumable FANToM benchmark runner (Raw vs. CanonArc).
 
 Features:
-- Per-model cache directory under data/cache/<model_tag>/ containing:
+- Per-model cache directory under canonarc/outputs/cache/<model_tag>/ containing:
     - manifest.json
     - progress.json (live samples completed, remaining, rate, ETA)
     - raw/ (JSONL cache with prompts, responses, reasoning traces, per-sample

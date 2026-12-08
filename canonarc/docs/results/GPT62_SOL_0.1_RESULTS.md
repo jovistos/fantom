@@ -98,8 +98,8 @@ API-reported tokens; the OpenAI tokenizer count is exact for this run.
 
 ## Files
 
-- `data/results/REPORT_short_input_gpt-6.2-sol_nothink_strat0.1_s99_cot-False.json`
-- `data/results/REPORT_short_input_gpt-6.2-sol_canonarc_v4_nothink_strat0.1_s99_cot-False.json`
-- `data/results/USAGE_short_input_gpt-6.2-sol{,_canonarc_v4}_nothink_strat0.1_s99_cot-False.json`
-- `data/results/control_task_report_short_input_gpt-6.2-sol{,_canonarc_v4}_nothink_strat0.1_s99_cot-False.json`
-- Resumable cache: `data/cache/gpt-6.2-sol_nothink_short/`
+- `canonarc/outputs/results/REPORT_short_input_gpt-6.2-sol_nothink_strat0.1_s99_cot-False.json`
+- `canonarc/outputs/results/REPORT_short_input_gpt-6.2-sol_canonarc_v4_nothink_strat0.1_s99_cot-False.json`
+- `canonarc/outputs/results/USAGE_short_input_gpt-6.2-sol{,_canonarc_v4}_nothink_strat0.1_s99_cot-False.json`
+- `canonarc/outputs/results/control_task_report_short_input_gpt-6.2-sol{,_canonarc_v4}_nothink_strat0.1_s99_cot-False.json`
+- Resumable cache: `canonarc/outputs/cache/gpt-6.2-sol_nothink_short/`

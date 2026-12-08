@@ -232,52 +232,52 @@ CanonArc **19 / 21**; 27B low raw **0 / 0**, 27B low CanonArc **32 / 40**.
 ## 10. Reproduce
 
 ```bash
-export HF_METRICS_CACHE=$PWD/data/tmp/hf_metrics
+export HF_METRICS_CACHE=$PWD/canonarc/outputs/tmp/hf_metrics
 
 # GPT-6.2 Sol, no-think
-python run_benchmark.py --model gpt-6.2-sol \
+python canonarc/scripts/run_benchmark.py --model gpt-6.2-sol \
   --sample-fraction 0.1 --sample-seed 99 --no-think \
   --canonarc-version v11 --batch-size 12 --max-workers 12 \
   --modes raw canonarc --run-tag nothink_v11 \
-  --cache-root data/cache/v11_ds
+  --cache-root canonarc/outputs/cache/v11_ds
 
 # Qwen 3.5-9B, no-think (LM Studio: 20 slots / 70k ctx)
-python run_benchmark.py --model local/qwen/qwen3.5-9b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.5-9b --quant 4b \
   --sample-fraction 0.1 --sample-seed 99 --no-think \
   --canonarc-version v11 --batch-size 20 --max-workers 20 \
   --modes raw canonarc --run-tag nothink_v11 \
-  --cache-root data/cache/v11_ds
+  --cache-root canonarc/outputs/cache/v11_ds
 
 # Qwen 3.5-9B, low (LM Studio: 12 slots / 98k ctx; ingestion cache copied
 # from the no-think v11 run first)
-python run_benchmark.py --model local/qwen/qwen3.5-9b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.5-9b --quant 4b \
   --sample-fraction 0.1 --sample-seed 99 --reasoning-effort low \
   --canonarc-version v11 --batch-size 12 --max-workers 12 \
   --modes raw canonarc --run-tag reason-low_v11 \
-  --cache-root data/cache/v11_ds
+  --cache-root canonarc/outputs/cache/v11_ds
 
 # Qwen 3.8-27B, low (LM Studio: 10 slots / 37k ctx)
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
   --sample-fraction 0.1 --sample-seed 99 --reasoning-effort low \
   --canonarc-version v11 --batch-size 10 --max-workers 10 \
   --modes raw canonarc --run-tag reason-low_v11 \
-  --cache-root data/cache/v11_ds
+  --cache-root canonarc/outputs/cache/v11_ds
 ```
 
 No `--canonarc-embedder` flag: the default offline n-gram embedder is used.
 
 **Artifacts**
 
-- Caches: `data/cache/v11_ds/gpt-6.2-sol_nothink_short/`,
-  `data/cache/v11_ds/qwen3.5-9b_4b_{nothink,reason-low}_short/`,
-  `data/cache/v11_ds/qwen3.8-27b_4b_reason-low_short/` (each with `raw/` and
+- Caches: `canonarc/outputs/cache/v11_ds/gpt-6.2-sol_nothink_short/`,
+  `canonarc/outputs/cache/v11_ds/qwen3.5-9b_4b_{nothink,reason-low}_short/`,
+  `canonarc/outputs/cache/v11_ds/qwen3.8-27b_4b_reason-low_short/` (each with `raw/` and
   `canonarc_v11/`).
 - Reports (same stems with `control_task_report_` / `TOKEN_STATS_` / `USAGE_` prefixes):
-  `data/results/REPORT_short_input_gpt-6.2-sol_{nothink,canonarc_v11_nothink}_v11_strat0.1_s99_cot-False.json`,
-  `data/results/REPORT_short_input_qwen3.5-9b_{nothink,canonarc_v11_nothink}_v11_strat0.1_s99_cot-False.json`,
-  `data/results/REPORT_short_input_qwen3.5-9b_{reason-low,canonarc_v11_reason-low}_v11_strat0.1_s99_cot-False.json`,
-  `data/results/REPORT_short_input_qwen3.8-27b_{reason-low,canonarc_v11_reason-low}_v11_strat0.1_s99_cot-False.json`.
-- Logs: `data/logs/{gpt62_v11_nothink,qwen35_9b_v11_nothink,qwen35_9b_v11_reasonlow,qwen38_27b_v11_reasonlow}.log`.
+  `canonarc/outputs/results/REPORT_short_input_gpt-6.2-sol_{nothink,canonarc_v11_nothink}_v11_strat0.1_s99_cot-False.json`,
+  `canonarc/outputs/results/REPORT_short_input_qwen3.5-9b_{nothink,canonarc_v11_nothink}_v11_strat0.1_s99_cot-False.json`,
+  `canonarc/outputs/results/REPORT_short_input_qwen3.5-9b_{reason-low,canonarc_v11_reason-low}_v11_strat0.1_s99_cot-False.json`,
+  `canonarc/outputs/results/REPORT_short_input_qwen3.8-27b_{reason-low,canonarc_v11_reason-low}_v11_strat0.1_s99_cot-False.json`.
+- Logs: `canonarc/outputs/logs/{gpt62_v11_nothink,qwen35_9b_v11_nothink,qwen35_9b_v11_reasonlow,qwen38_27b_v11_reasonlow}.log`.
 
 Reference write-ups: [DeepSeek Flash v11](DEEPSEEK_FLASH_V11_10PCT_RESULTS.md),
 [Gemma 4-12B](GEMMA4_12B_10PCT_RESULTS.md),

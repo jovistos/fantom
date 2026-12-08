@@ -160,23 +160,17 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
-# Generated / runtime data.  The benchmark dataset under data/fantom/ is input,
-# not output, so it stays tracked.
-#
-# resumable per-model benchmark cache (responses, presence caches, manifests)
-data/cache/
-# reports, token stats, usage tables, comparison tables
-data/results/
-data/logs/
-data/tmp/
-data/benchmarks/
+# Generated / runtime data.  The upstream benchmark dataset under data/fantom/
+# is input, not output, so it stays tracked.  Everything the fork generates at
+# runtime (responses, reports, token stats, logs, scratch, HF caches) lives
+# under canonarc/outputs/.
+canonarc/outputs/
 data/*.tmp
 *.jsonl.tmp
 *.progress.json
 
-# Hugging Face / datasets caches downloaded by the eval tooling (models,
-# metrics modules, xet blobs); reproduce with `uv sync` + the dataset build.
-data/hf_cache/
-
 # Local agent/probe scratch files
 .dsh_probe.txt
+
+# Local rendering toolchain scratch (Quarto HOME/caches, logs)
+canonarc/.tooling/

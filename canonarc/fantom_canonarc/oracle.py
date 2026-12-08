@@ -15,12 +15,12 @@ reported as such.
 
 Usage::
 
-    python scripts/oracle_rescore.py \
-        --evaluated data/cache/<model>/canonarc/evaluated_responses_*.json \
-        --presence-cache data/cache/<model>/canonarc/presence_cache
+    python canonarc/scripts/oracle_rescore.py \
+        --evaluated canonarc/outputs/cache/<model>/canonarc/evaluated_responses_*.json \
+        --presence-cache canonarc/outputs/cache/<model>/canonarc/presence_cache
 
     # For a prompt-variant run:
-    python scripts/oracle_rescore.py --evaluated ... --presence-cache ... \
+    python canonarc/scripts/oracle_rescore.py --evaluated ... --presence-cache ... \
         --conversation-input-type short
 """
 

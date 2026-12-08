@@ -1,63 +1,89 @@
 # FANToM × CanonArc
 
-This repository combines the original **FANToM** benchmark with a **CanonArc**
-evaluation harness. The guiding rule is simple:
+This is a **fork** of the upstream [FANToM](https://github.com/hyunwookim/fantom)
+benchmark that adds a **CanonArc** evaluation harness. The guiding rule is simple:
 
-> The upstream FANToM tree stays untouched. All CanonArc integration lives in
-> `fantom_canonarc/`.
+> The upstream FANToM tree stays untouched at the repository root. Everything
+> this fork adds lives under `canonarc/`.
 
 That separation is deliberate: CanonArc is an external, actively developed
-library. Keeping the adapter in one package makes it possible to audit,
-upgrade, or temporarily disable the integration without rewriting the benchmark
-code or fighting merges with upstream FANToM.
+library. Keeping the adapter and all fork-only material in one directory makes it
+possible to audit, upgrade, or temporarily disable the integration without
+rewriting the benchmark code or fighting merges with upstream FANToM.
 
 ## Layout
 
 ```text
-.
-├── eval_fantom.py              # upstream FANToM evaluator (UNTOUCHED)
-├── agents/                     # upstream FANToM agents (UNTOUCHED)
-├── task/                       # upstream FANToM dataset loader (UNTOUCHED)
-├── assets/                     # upstream FANToM assets (UNTOUCHED)
-├── README.md                   # upstream FANToM README (UNTOUCHED)
-├── environment.yml             # upstream FANToM conda env (UNTOUCHED)
-│
-├── fantom_canonarc/            # ALL integration code lives here
-│   ├── config.py               # paths / .env bootstrap
-│   ├── compat.py               # token stats, progress, extra metrics
-│   ├── eval_base.py            # harness-patched upstream evaluator (pinned fork)
-│   ├── model_loader.py         # provider routing
-│   ├── model_openai_compat.py  # DeepSeek / Gemini / OpenAI / LM Studio backend
-│   ├── dialogue.py             # transcript parsing
-│   ├── presence.py             # presence cache + validation
-│   ├── ingestion.py            # conversation -> in-memory CanonArc World/Timeline
-│   ├── prompts.py              # CanonArc-projected prompts
-│   ├── list_resolution.py      # turn answers -> query_awareness()
-│   ├── agent.py                # CanonArcFantomEvalAgent
-│   ├── cli.py                  # CanonArc eval CLI
-│   ├── raw_cli.py              # resumable raw baseline CLI
-│   ├── reporting.py            # token tables / report sync
-│   ├── benchmark.py            # raw + CanonArc resumable runner
-│   ├── oracle.py               # diagnostic oracle re-score
-│   └── doctor.py               # environment / provenance audit
-│
-├── eval_fantom_canonarc.py     # thin entry point -> fantom_canonarc.cli
-├── eval_fantom_raw.py          # thin entry point -> fantom_canonarc.raw_cli
-├── run_benchmark.py            # thin entry point -> fantom_canonarc.benchmark
-├── scripts/oracle_rescore.py   # thin entry point -> fantom_canonarc.oracle
-├── QWEN_NALL_RESULTS.md        # qwen n=ALL result write-up (transferred)
-│
-├── data/fantom/                # copied benchmark dataset (tracked)
+<repo root>/                       # upstream FANToM — untouched
+├── README.md                      # upstream FANToM README
+├── LICENSE                        # upstream license
+├── environment.yml                # upstream conda env (Python 3.9)
+├── eval_fantom.py                 # upstream evaluator
+├── agents/                        # upstream agents
+├── task/                          # upstream dataset loader
+├── assets/                        # upstream assets
+├── data/fantom/                   # upstream benchmark dataset (tracked)
 │   ├── fantom_v1.json
 │   └── .built
-├── data/results/               # generated reports (git-ignored)
-└── data/cache/                 # resumable per-model cache (git-ignored)
+├── .gitignore                     # upstream, extended with fork-only ignores
+│
+└── canonarc/                      # EVERYTHING this fork adds
+    ├── README.md                  # this file
+    ├── pyproject.toml             # package + entry points + tool config
+    ├── requirements-canonarc.txt  # pinned harness dependencies
+    ├── .env.example               # provider keys template (copy to .env)
+    │
+    ├── fantom_canonarc/           # the integration package
+    │   ├── config.py              # paths / .env bootstrap
+    │   ├── compat.py              # token stats, progress, extra metrics
+    │   ├── eval_base.py           # harness-patched upstream evaluator (pinned fork)
+    │   ├── model_loader.py        # provider routing
+    │   ├── model_openai_compat.py # DeepSeek / Gemini / OpenAI / LM Studio backend
+    │   ├── dialogue.py            # transcript parsing
+    │   ├── presence.py            # presence cache + validation
+    │   ├── ingestion.py           # conversation -> in-memory CanonArc World/Timeline
+    │   ├── prompts.py             # CanonArc-projected prompts
+    │   ├── list_resolution.py     # turn answers -> query_awareness()
+    │   ├── agent.py               # CanonArcFantomEvalAgent
+    │   ├── cli.py                 # CanonArc eval CLI
+    │   ├── raw_cli.py             # resumable raw baseline CLI
+    │   ├── reporting.py           # token tables / report sync
+    │   ├── benchmark.py           # raw + CanonArc resumable runner
+    │   ├── oracle.py              # diagnostic oracle re-score
+    │   ├── embeddings.py          # pluggable retrieval embedders
+    │   ├── structured.py          # structured-output validation
+    │   └── doctor.py              # environment / provenance audit
+    │
+    ├── tests/                     # pytest suite for the package
+    │
+    ├── scripts/                   # thin CLI entry points
+    │   ├── eval_fantom_canonarc.py  # -> fantom_canonarc.cli
+    │   ├── eval_fantom_raw.py       # -> fantom_canonarc.raw_cli
+    │   ├── run_benchmark.py         # -> fantom_canonarc.benchmark
+    │   └── oracle_rescore.py        # -> fantom_canonarc.oracle
+    │
+    ├── docs/
+    │   ├── results/               # benchmark write-ups (flat model results)
+    │   └── notebooks/
+    │       └── FANTOM_LABEL_SEMANTICS_SAMPLES.ipynb
+    │
+    ├── report/                    # Quarto technical report
+    │
+    └── outputs/                   # generated at runtime (git-ignored)
+        ├── cache/                 # resumable per-model responses
+        ├── results/               # reports, token stats, usage tables
+        ├── logs/
+        ├── tmp/                   # scratch/audit scripts
+        └── hf_cache/              # Hugging Face metrics/models caches
 ```
+
+Run commands from the repository root; only the upstream files sit there, and
+`fantom_canonarc.config` points the harness at both trees.
 
 ## Installation
 
-Use the local CanonArc checkout in `../canonarc` (the repo in `WORK/`), so the
-harness always runs the latest version you are developing there.
+Use the local CanonArc library checkout in `../canonarc` (the repo in `WORK/`), so
+the harness always runs the latest version you are developing there.
 
 > The upstream `environment.yml` targets Python 3.9 and is kept only for the
 > original FANToM harness. CanonArc requires Python >= 3.11; use the venv /
@@ -69,48 +95,55 @@ python -m venv .venv
 source .venv/bin/activate
 
 # Harness dependencies (pinned to a known-good set)
-pip install -r requirements-canonarc.txt
+pip install -r canonarc/requirements-canonarc.txt
 
 # Latest CanonArc from the sibling checkout (editable)
 pip install -e ../canonarc
 
 # This integration package (editable)
-pip install -e .
+pip install -e canonarc
 ```
 
 `uv` users can instead run `uv sync`, which uses the
-`[tool.uv.sources] canonarc = { path = "../canonarc", editable = true }`
-mapping in `pyproject.toml`.
+`[tool.uv.sources] canonarc = { path = "../../canonarc", editable = true }`
+mapping in `canonarc/pyproject.toml`. Because the project file now lives in
+`canonarc/`, run either `cd canonarc && uv sync` or `uv sync --project canonarc`.
 
-Create a local `.env` from `.env.example` and fill in the keys you use. The
-real `.env` is git-ignored; only `.env.example` is committed.
+Create a local `.env` from `.env.example` and fill in the keys you use:
+
+```bash
+cp canonarc/.env.example canonarc/.env
+```
+
+The real `.env` is git-ignored; only `.env.example` is committed. The loader also
+accepts a legacy `<repo root>/.env` for checkouts created before the split.
 
 ## Running
 
 ```bash
 # CanonArc-projected evaluation
-python eval_fantom_canonarc.py --model deepseek-flash
+python canonarc/scripts/eval_fantom_canonarc.py --model deepseek-flash
 
 # Raw baseline with the same resumable cache / token stats
-python eval_fantom_raw.py --model deepseek-flash
+python canonarc/scripts/eval_fantom_raw.py --model deepseek-flash
 
 # Raw + CanonArc, per-model cache, fully resumable
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --reasoning-effort low --batch-size 10 --max-workers 10
 
 # Representative 20% stratified subsample (nested & progressive: running 0.1
 # then 0.2 reuses 100% of cached 0.1 inferences and runs only the new 0.1)
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --reasoning-effort low --sample-fraction 0.2 --sample-seed 99
 
 # Check progress of a resumable run
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b \
     --reasoning-effort low --status
 
 # Full-conversation split, labeled `long-context` so it never collides with
 # the short-input reports (`--input-label` only renames artifacts; the prompt
 # context is still controlled by --conversation-input-type)
-python run_benchmark.py --model local/google/gemma-4-12b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/google/gemma-4-12b --quant 4b \
     --reasoning-effort off --conversation-input-type full \
     --input-label long-context --sample-fraction 0.1 --sample-seed 99
 
@@ -120,10 +153,16 @@ python -m fantom_canonarc.doctor
 python -m fantom_canonarc.doctor --strict
 
 # Diagnostic oracle re-score of an existing run
-python scripts/oracle_rescore.py \
-    --evaluated data/cache/<model_tag>/canonarc/evaluated_responses_*.json \
-    --presence-cache data/cache/<model_tag>/canonarc/presence_cache
+python canonarc/scripts/oracle_rescore.py \
+    --evaluated canonarc/outputs/cache/<model_tag>/canonarc/evaluated_responses_*.json \
+    --presence-cache canonarc/outputs/cache/<model_tag>/canonarc/presence_cache
 ```
+
+Installed console scripts are equivalent shortcuts: `fantom-canonarc`,
+`fantom-raw`, `fantom-benchmark`, `fantom-oracle`, and `fantom-doctor`.
+
+All generated artifacts default to `canonarc/outputs/` (`results/`, `cache/`,
+`logs/`, `tmp/`) and are git-ignored.
 
 Common CanonArc-only flags:
 
@@ -142,28 +181,43 @@ Common CanonArc-only flags:
 | `--sample-seed INT` | Seed for `--sample-fraction` stratified sampling (default: `99`) |
 | `--canonarc-embedder SPEC` | CanonArc retrieval embedder (default: offline n-gram hashing). `lmstudio:<model>` uses an OpenAI-compatible `/v1/embeddings` endpoint (e.g. `lmstudio:text-embedding-nomic-embed-text-v1.5`); neural runs get an `_arc-emb-<model>` filename suffix. |
 
+## Tests
+
+```bash
+pytest canonarc/tests          # from the repo root
+# or: cd canonarc && pytest
+```
+
+## Results and report
+
+- `docs/results/` — model-by-model benchmark write-ups (raw vs. CanonArc).
+- `report/` — Quarto technical report; render with
+  `cd canonarc/report && quarto render`.
+- `outputs/results/` — generated JSON reports the Quarto report reads.
+
 ## What is (and is not) copied
 
 Copied from the previous workspace:
 
 - the benchmark dataset (`data/fantom/fantom_v1.json` + `.built`),
-- the `.env` keys and environment files,
-- the harness logic, refactored into `fantom_canonarc/`.
+- the `.env` keys and environment files (now under `canonarc/`),
+- the harness logic, refactored into `canonarc/fantom_canonarc/`.
 
 Intentionally **not** copied at refactor time:
 
 - `BENCHMARKS*.md` (model result write-ups),
-- `data/cache/`, `data/results/`, `data/logs/`, `data/tmp/` (inference data,
-  diagnostic caches, smoke runs, and scratch audit scripts),
+- inference data, diagnostic caches, smoke runs, and scratch audit scripts
+  (now regenerated under `canonarc/outputs/`),
 - the previous `.venv` and `__pycache__` directories.
 
 Subsequently transferred (2026-12-02): the complete **`qwen/qwen3.8-27b`
 `n=ALL`** inference results — raw and `canonarc` v4, for both
 `--no-think` and `--reasoning-effort low` — into
-`data/cache/qwen3.8-27b_4b_{nothink,reason-low}_short/` and `data/results/`.
-The dataset is ready to use and `task/dataset_loader.py` reports
-`Already built at data/fantom`. See
-[`QWEN_NALL_RESULTS.md`](QWEN_NALL_RESULTS.md) for the result write-up.
+`canonarc/outputs/cache/qwen3.8-27b_4b_{nothink,reason-low}_short/` and
+`canonarc/outputs/results/`. The dataset is ready to use and
+`task/dataset_loader.py` reports `Already built at data/fantom`. See
+[`docs/results/QWEN_NALL_RESULTS.md`](docs/results/QWEN_NALL_RESULTS.md) for the
+result write-up.
 
 ## Upgrading CanonArc
 
@@ -171,21 +225,21 @@ CanonArc upgrades should not require touching the upstream FANToM files:
 
 1. Pull the latest `../canonarc` checkout.
 2. Reinstall it if needed: `pip install -e ../canonarc`.
-3. Run the smoke tests: `pytest tests/`.
+3. Run the smoke tests: `pytest canonarc/tests`.
 4. Run a small live check:
-   `python eval_fantom_canonarc.py --model deepseek-flash --max-sets 2`.
+   `python canonarc/scripts/eval_fantom_canonarc.py --model deepseek-flash --max-sets 2`.
 5. If CanonArc changed an API, update only the adapter modules
    (`ingestion.py`, `prompts.py`, `list_resolution.py`, `agent.py`).
 
 ## Upgrading FANToM upstream
 
-`fantom_canonarc/eval_base.py` is a pinned fork of upstream `eval_fantom.py`.
-It exists only because the harness needs resumable inference, configurable
-output dirs, batched belief embeddings, and richer metrics. When upstream
-`eval_fantom.py` changes:
+`canonarc/fantom_canonarc/eval_base.py` is a pinned fork of upstream
+`eval_fantom.py`. It exists only because the harness needs resumable inference,
+configurable output dirs, batched belief embeddings, and richer metrics. When
+upstream `eval_fantom.py` changes:
 
 ```bash
-diff -u eval_fantom.py fantom_canonarc/eval_base.py
+diff -u eval_fantom.py canonarc/fantom_canonarc/eval_base.py
 ```
 
 Port upstream-only hunks into `eval_base.py`; keep the harness-specific diff
@@ -198,7 +252,7 @@ The harness was refactored from the previous `fantom_old` workspace:
 
 - `eval_fantom_canonarc.py` → `fantom_canonarc/{agent,ingestion,prompts,presence,dialogue,list_resolution,cli}.py`
 - `run_benchmark.py` → `fantom_canonarc/{benchmark,reporting}.py`
-- `scripts/oracle_rescore.py` → `fantom_canonarc/oracle.py`
+- `oracle_rescore.py` → `fantom_canonarc/oracle.py`
 - patched `eval_fantom.py` → `fantom_canonarc/eval_base.py`
 - patched `agents/load_model.py` + `agents/openai_compat.py` → `fantom_canonarc/{model_loader,model_openai_compat}.py`
 - `agents/base.py` detailed-interaction helpers → `fantom_canonarc/model_loader.py` (`DetailedAgentAdapter`)

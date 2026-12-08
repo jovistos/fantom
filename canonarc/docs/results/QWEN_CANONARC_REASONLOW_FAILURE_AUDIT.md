@@ -4,8 +4,8 @@
 dataset, short context, `reasoning_effort=low`, CanonArc v4
 (`strict` / `marked` / `with` / `turn`). Files:
 
-- `data/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`
-- `data/results/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`
+- `canonarc/outputs/cache/qwen3.8-27b_4b_reason-low_short/canonarc_v4/evaluated_responses_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`
+- `canonarc/outputs/results/REPORT_short_input_qwen3.8-27b_canonarc_v4_reason-low_cot-False.json`
 
 The `qwen3.5-9b` reason-low CanonArc run is still in progress (≈86% at audit
 time) and has no evaluated/report file, so it is not included.
@@ -294,7 +294,7 @@ listeners are legitimate — but join/welcome cues are.
 ## 7. What the harness could change — prioritized
 
 Numbers below are mechanism ceilings on the existing cache, not rerun scores.
-`data/tmp/audit/simulate_cohort.py` and `simulate_control.py` reproduce them.
+`canonarc/outputs/tmp/audit/simulate_cohort.py` and `simulate_control.py` reproduce them.
 
 ### P0 — pure bugs, low risk
 
@@ -372,27 +372,27 @@ Numbers below are mechanism ceilings on the existing cache, not rerun scores.
 
 ```bash
 # 1. Build the joined per-QA audit table (evaluated scores + prompts + presence + dataset).
-python data/tmp/audit/build_joined.py
+python canonarc/outputs/tmp/audit/build_joined.py
 
 # 2. Failure CSV (inaccessible QAs only).
-python data/tmp/audit/make_failure_csv.py
+python canonarc/outputs/tmp/audit/make_failure_csv.py
 
 # 3. Cohort/oracle counterfactuals.
-python data/tmp/audit/simulate_cohort.py
-python data/tmp/audit/simulate_control.py
+python canonarc/outputs/tmp/audit/simulate_cohort.py
+python canonarc/outputs/tmp/audit/simulate_control.py
 
 # 4. Recompute belief embedding similarities (needs the cached roberta-large model).
-TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 python data/tmp/audit/score_belief.py
+TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1 python canonarc/outputs/tmp/audit/score_belief.py
 ```
 
 Artifacts:
 
-- `data/tmp/audit/joined.json` — all 12,832 QAs with model prompt/response,
+- `canonarc/outputs/tmp/audit/joined.json` — all 12,832 QAs with model prompt/response,
   presence map, cohort fields and scores.
-- `data/tmp/audit/qwen27b_reasonlow_inaccessible_failures.csv` — 799 failed
+- `canonarc/outputs/tmp/audit/qwen27b_reasonlow_inaccessible_failures.csv` — 799 failed
   inaccessible QAs with category, detail, prompt tail and raw model output.
-- `data/tmp/audit/belief_sims.json` — recomputed belief cosine similarities.
-- `data/tmp/audit/simulate_cohort.py`, `simulate_control.py` — counterfactual
+- `canonarc/outputs/tmp/audit/belief_sims.json` — recomputed belief cosine similarities.
+- `canonarc/outputs/tmp/audit/simulate_cohort.py`, `simulate_control.py` — counterfactual
   tables in this report.
 
 The original report and raw cache are untouched.

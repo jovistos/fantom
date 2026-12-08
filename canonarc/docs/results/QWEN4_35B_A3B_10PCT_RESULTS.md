@@ -49,7 +49,7 @@ The v4 baseline is the pre-existing `matched_0.1` CanonArc report for the same
 87 sets. The new prompt version moves the 27B **up ~11 pp on `ALL*`/`ALL`** and
 **+15 pp on belief multiple-choice**, while list and fact scores are roughly
 flat. That is a genuine harness improvement, not model variance — but it also
-means all older v4 numbers in `data/results/` should be read as a separate,
+means all older v4 numbers in `canonarc/outputs/results/` should be read as a separate,
 weaker baseline.
 
 ## 2. Raw → CanonArc lift (the CanonArc effect)
@@ -172,14 +172,14 @@ prompts, which is why the 27B CanonArc v5 run was regenerated for this sample.
 # qwen4 (hybrid 75% GPU split, MTP on, native reasoning off)
 lms load qwen/qwen4-35b-a3b --gpu 0.75 -c 32768 --parallel 4 \
     --speculative-draft-mtp --identifier qwen/qwen4-35b-a3b
-python run_benchmark.py --model local/qwen/qwen4-35b-a3b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen4-35b-a3b --quant 4b \
     --reasoning-effort off --sample-fraction 0.1 --sample-seed 99 \
     --batch-size 4 --max-workers 4 --canonarc-version v5
 
 # qwen3.8-27b reference under the same v5 prompts
 lms load qwen/qwen3.8-27b --gpu max -c 37120 --parallel 10 \
     --identifier qwen/qwen3.8-27b
-python run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b --no-think \
+python canonarc/scripts/run_benchmark.py --model local/qwen/qwen3.8-27b --quant 4b --no-think \
     --sample-fraction 0.1 --sample-seed 99 --batch-size 10 --max-workers 10 \
     --modes canonarc --canonarc-version v5
 ```

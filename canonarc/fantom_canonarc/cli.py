@@ -111,7 +111,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--output-dir",
         type=str,
         default=None,
-        help="Directory to save/resume model responses, reports, and token stats (defaults to data/results).",
+        help="Directory to save/resume model responses, reports, and token stats (defaults to canonarc/outputs/results).",
     )
     parser.add_argument(
         "--canonarc-version",

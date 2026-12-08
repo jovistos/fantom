@@ -77,10 +77,10 @@ Both CanonArc runs drop `ALL*` from 26.1 to 13.0 (6/23 → 3/23) and both info-a
 
 ```bash
 # DeepSeek Flash, 10% stratified slice, reasoning low, raw + CanonArc v4
-python run_benchmark.py --model deepseek-flash \
+python canonarc/scripts/run_benchmark.py --model deepseek-flash \
   --sample-fraction 0.1 --sample-seed 99 --reasoning-effort low \
   --canonarc-version v4 --batch-size 20 --max-workers 20 \
   --modes raw canonarc
 ```
 
-Artifacts: `data/results/REPORT_short_input_deepseek-flash_reason-low_strat0.1_s99_cot-False.json`, `data/results/REPORT_short_input_deepseek-flash_canonarc_v4_reason-low_strat0.1_s99_cot-False.json`, and the matched Qwen reason-low re-scores under `data/results/matched_0.1_reason-low/`.
+Artifacts: `canonarc/outputs/results/REPORT_short_input_deepseek-flash_reason-low_strat0.1_s99_cot-False.json`, `canonarc/outputs/results/REPORT_short_input_deepseek-flash_canonarc_v4_reason-low_strat0.1_s99_cot-False.json`, and the matched Qwen reason-low re-scores under `canonarc/outputs/results/matched_0.1_reason-low/`.

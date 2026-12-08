@@ -62,7 +62,7 @@ Reasoning low improves the **raw** control score dramatically (4.3 → 30.4), bu
 
 ## Artifacts
 
-- No-thinking 10% re-scores: `data/results/matched_0.1_qwen3.5-9b_nothink/`
-- Low raw: `data/results/REPORT_short_input_qwen3.5-9b_reason-low_strat0.1_s99_cot-False.json`
-- Low CanonArc: `data/results/REPORT_short_input_qwen3.5-9b_canonarc_v4_reason-low_strat0.1_s99_cot-False.json`
+- No-thinking 10% re-scores: `canonarc/outputs/results/matched_0.1_qwen3.5-9b_nothink/`
+- Low raw: `canonarc/outputs/results/REPORT_short_input_qwen3.5-9b_reason-low_strat0.1_s99_cot-False.json`
+- Low CanonArc: `canonarc/outputs/results/REPORT_short_input_qwen3.5-9b_canonarc_v4_reason-low_strat0.1_s99_cot-False.json`
 - Control reports and `USAGE_*` alongside them.

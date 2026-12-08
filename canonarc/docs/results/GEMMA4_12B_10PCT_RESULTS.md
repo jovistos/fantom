@@ -180,12 +180,12 @@ lms load google/gemma-4-12b --gpu max -c 32768 --parallel 4 \
     --identifier google/gemma-4-12b
 
 # nothink (54 min total on the 10% slice)
-python run_benchmark.py --model local/google/gemma-4-12b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/google/gemma-4-12b --quant 4b \
     --reasoning-effort off --sample-fraction 0.1 --sample-seed 99 \
     --batch-size 4 --max-workers 4 --canonarc-version v11
 
 # thinking (12.6 h total; gemma has no graded effort — low == fixed thinking)
-python run_benchmark.py --model local/google/gemma-4-12b --quant 4b \
+python canonarc/scripts/run_benchmark.py --model local/google/gemma-4-12b --quant 4b \
     --reasoning-effort low --sample-fraction 0.1 --sample-seed 99 \
     --batch-size 4 --max-workers 4 --canonarc-version v11
 ```
@@ -194,9 +194,9 @@ No `--canonarc-embedder` flag: the default offline n-gram embedder is used.
 
 **Artifacts**
 
-- `data/cache/gemma-4-12b_4b_reason-off_short/` (raw + `canonarc_v11/`)
-- `data/cache/gemma-4-12b_4b_reason-low_short/` (raw + `canonarc_v11/`)
-- `data/results/REPORT_short_input_gemma-4-12b_reason-{off,low}_strat0.1_s99_cot-False.json`
-- `data/results/REPORT_short_input_gemma-4-12b_canonarc_v11_reason-{off,low}_strat0.1_s99_cot-False.json`
-- `data/results/control_task_report_short_input_gemma-4-12b_*_strat0.1_s99_cot-False.json`
-- logs: `data/logs/gemma_10pct_{nothink,think}.log`
+- `canonarc/outputs/cache/gemma-4-12b_4b_reason-off_short/` (raw + `canonarc_v11/`)
+- `canonarc/outputs/cache/gemma-4-12b_4b_reason-low_short/` (raw + `canonarc_v11/`)
+- `canonarc/outputs/results/REPORT_short_input_gemma-4-12b_reason-{off,low}_strat0.1_s99_cot-False.json`
+- `canonarc/outputs/results/REPORT_short_input_gemma-4-12b_canonarc_v11_reason-{off,low}_strat0.1_s99_cot-False.json`
+- `canonarc/outputs/results/control_task_report_short_input_gemma-4-12b_*_strat0.1_s99_cot-False.json`
+- logs: `canonarc/outputs/logs/gemma_10pct_{nothink,think}.log`

@@ -104,20 +104,20 @@ Counts are API-reported. Tokenisers are fixed across v1/v2, so these deltas are 
 
 ```bash
 # This sandbox needed a writable metric cache; inference is unaffected.
-export HF_METRICS_CACHE=$PWD/data/tmp/hf_metrics
+export HF_METRICS_CACHE=$PWD/canonarc/outputs/tmp/hf_metrics
 
-python run_benchmark.py --model deepseek-flash \
+python canonarc/scripts/run_benchmark.py --model deepseek-flash \
   --sample-fraction 0.1 --sample-seed 99 --no-think \
   --canonarc-version v4 --batch-size 10 --max-workers 10 \
-  --modes raw canonarc --run-tag nothink_v2 --cache-root data/cache/v2
+  --modes raw canonarc --run-tag nothink_v2 --cache-root canonarc/outputs/cache/v2
 ```
 
 Artifacts:
 
-- [v2 raw report](data/results/REPORT_short_input_deepseek-flash_nothink_v2_strat0.1_s99_cot-False.json)
-- [v2 CanonArc report](data/results/REPORT_short_input_deepseek-flash_canonarc_v4_nothink_v2_strat0.1_s99_cot-False.json)
-- [v2 raw control](data/results/control_task_report_short_input_deepseek-flash_nothink_v2_strat0.1_s99_cot-False.json) · [v2 CanonArc control](data/results/control_task_report_short_input_deepseek-flash_canonarc_v4_nothink_v2_strat0.1_s99_cot-False.json)
-- [v2 raw tokens](data/results/TOKEN_STATS_short_input_deepseek-flash_nothink_v2_strat0.1_s99_cot-False.json) · [v2 CanonArc tokens](data/results/TOKEN_STATS_short_input_deepseek-flash_canonarc_v4_nothink_v2_strat0.1_s99_cot-False.json)
-- Per-run cache: `data/cache/v2/deepseek-flash_nothink_short/`
+- [v2 raw report](canonarc/outputs/results/REPORT_short_input_deepseek-flash_nothink_v2_strat0.1_s99_cot-False.json)
+- [v2 CanonArc report](canonarc/outputs/results/REPORT_short_input_deepseek-flash_canonarc_v4_nothink_v2_strat0.1_s99_cot-False.json)
+- [v2 raw control](canonarc/outputs/results/control_task_report_short_input_deepseek-flash_nothink_v2_strat0.1_s99_cot-False.json) · [v2 CanonArc control](canonarc/outputs/results/control_task_report_short_input_deepseek-flash_canonarc_v4_nothink_v2_strat0.1_s99_cot-False.json)
+- [v2 raw tokens](canonarc/outputs/results/TOKEN_STATS_short_input_deepseek-flash_nothink_v2_strat0.1_s99_cot-False.json) · [v2 CanonArc tokens](canonarc/outputs/results/TOKEN_STATS_short_input_deepseek-flash_canonarc_v4_nothink_v2_strat0.1_s99_cot-False.json)
+- Per-run cache: `canonarc/outputs/cache/v2/deepseek-flash_nothink_short/`
 
 v1 companion: [DEEPSEEK_FLASH_0.1_RESULTS.md](DEEPSEEK_FLASH_0.1_RESULTS.md). Reasoning-low companion: [DEEPSEEK_FLASH_0.1_REASONLOW_RESULTS.md](DEEPSEEK_FLASH_0.1_REASONLOW_RESULTS.md).

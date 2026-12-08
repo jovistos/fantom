@@ -17,8 +17,10 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-RESULTS_DIR = REPO_ROOT / "data" / "results"
+# canonarc/report/load_results.py -> canonarc/ (the fork root); outputs live at
+# canonarc/outputs/results/.
+FORK_ROOT = Path(__file__).resolve().parent.parent
+RESULTS_DIR = FORK_ROOT / "outputs" / "results"
 
 # Academic whitepaper color palette
 COLOR_CANONARC = "#1B4F72"       # Deep Oxford / Navy Blue

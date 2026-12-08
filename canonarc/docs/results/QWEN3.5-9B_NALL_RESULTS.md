@@ -37,6 +37,6 @@ Context: versus `qwen3.8-27b` non-thinking (n=ALL), this 9B is ~4.6 pp behind on
 - **ETA accuracy:** the early raw rate (2.15 q/s → ~1h32m) overshot; actual raw averaged 1.99 q/s and took 1h47m. CanonArc landed inside the 1.5–2h estimate (1h58m). Total prediction was ~3h20–3h30; actual 3h46m.
 - Thinking is off: `reasoning_effort="none"`, 0 reasoning tokens. Note that `/no_think` alone does **not** suppress this model's thinking; the API-level `reasoning_effort="none"` is what does it.
 
-Artifacts: `data/results/REPORT_short_input_qwen3.5-9b_nothink_cot-False.json`, `data/results/REPORT_short_input_qwen3.5-9b_canonarc_v4_nothink_cot-False.json`, plus `USAGE_*`, `TOKEN_STATS_*`, and control reports alongside them. Cache: `data/cache/qwen3.5-9b_4b_nothink_short/`.
+Artifacts: `canonarc/outputs/results/REPORT_short_input_qwen3.5-9b_nothink_cot-False.json`, `canonarc/outputs/results/REPORT_short_input_qwen3.5-9b_canonarc_v4_nothink_cot-False.json`, plus `USAGE_*`, `TOKEN_STATS_*`, and control reports alongside them. Cache: `canonarc/outputs/cache/qwen3.5-9b_4b_nothink_short/`.
 
 Reasoning-low vs no-thinking on the same 10% slice: [QWEN3.5-9B_10PCT_REASONING_COMPARISON.md](QWEN3.5-9B_10PCT_REASONING_COMPARISON.md).

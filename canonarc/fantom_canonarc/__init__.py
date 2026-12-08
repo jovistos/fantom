@@ -7,10 +7,13 @@ audited, or removed independently of the upstream tree.
 
 Entry points::
 
-    python eval_fantom_canonarc.py   # CanonArc-projected evaluation
-    python eval_fantom_raw.py        # resumable raw baseline (same metrics)
-    python run_benchmark.py          # raw + CanonArc, per-model caching
-    python scripts/oracle_rescore.py # diagnostic oracle re-score
+    python canonarc/scripts/eval_fantom_canonarc.py  # CanonArc-projected evaluation
+    python canonarc/scripts/eval_fantom_raw.py       # resumable raw baseline (same metrics)
+    python canonarc/scripts/run_benchmark.py         # raw + CanonArc, per-model caching
+    python canonarc/scripts/oracle_rescore.py        # diagnostic oracle re-score
+
+Generated artifacts (reports, caches, logs, scratch) are written under
+``canonarc/outputs/``, which is git-ignored.
 
 The CanonArc library itself is an external dependency; install it from the
 local checkout with ``pip install -e ../canonarc``.
