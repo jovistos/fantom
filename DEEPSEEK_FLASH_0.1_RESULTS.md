@@ -84,3 +84,5 @@ python run_benchmark.py --model deepseek-flash \
 Artifacts: `data/results/REPORT_short_input_deepseek-flash_nothink_strat0.1_s99_cot-False.json`, `data/results/REPORT_short_input_deepseek-flash_canonarc_v4_nothink_strat0.1_s99_cot-False.json`, and the matched Qwen re-scores under `data/results/matched_0.1/`.
 
 Reasoning-low companion: [DEEPSEEK_FLASH_0.1_REASONLOW_RESULTS.md](DEEPSEEK_FLASH_0.1_REASONLOW_RESULTS.md).
+
+**v2 rerun:** [DEEPSEEK_FLASH_0.1_V2_RESULTS.md](DEEPSEEK_FLASH_0.1_V2_RESULTS.md) repeats this configuration on the 2026-12-04 checkout (CanonArc `1146fc2` plus recap/direct-awareness changes). The headline is unchanged within noise (`ALL*` 53.1% vs 54.7%); the control regression remains.

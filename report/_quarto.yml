@@ -1,0 +1,39 @@
+project:
+  type: default
+  output-dir: _output
+
+format:
+  html:
+    theme: cosmo
+    css: styles.css
+    toc: true
+    toc-depth: 3
+    toc-location: left
+    toc-title: "Contents"
+    number-sections: true
+    code-fold: true
+    code-tools: false
+    smooth-scroll: true
+    embed-resources: true
+    fig-responsive: true
+    html-math-method: mathjax
+    anchor-sections: true
+    citations-hover: true
+    footnotes-hover: true
+  typst:
+    output-file: canonarc_fantom_report.pdf
+    papersize: a4
+    margin:
+      x: 2.0cm
+      y: 2.2cm
+    fontsize: 10pt
+    columns: 1
+    toc: true
+    toc-depth: 3
+    section-numbering: 1.1.1
+
+bibliography: references.bib
+execute:
+  echo: false
+  warning: false
+  message: false

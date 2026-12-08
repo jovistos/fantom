@@ -1,0 +1,292 @@
+/* Academic Technical Whitepaper Styling (Distill / arXiv HTML aesthetic) */
+:root {
+  --ink-primary: #111827;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
+  --accent-navy: #1b4f72;
+  --accent-blue: #2e86c1;
+  --accent-brick: #b03a2e;
+  --accent-teal: #117a65;
+  --surface-soft: #f8fafc;
+  --surface-tint: #f0f6fa;
+  --border-subtle: #e2e8f0;
+}
+
+body {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink-primary);
+  line-height: 1.68;
+  font-size: 1.02rem;
+}
+
+h1.title {
+  font-family: "Georgia", "Times New Roman", serif;
+  font-weight: 700;
+  font-size: 2.25rem;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  color: #0f172a;
+  margin-bottom: 0.45rem;
+}
+
+p.subtitle {
+  font-size: 1.16rem;
+  color: var(--ink-secondary);
+  font-weight: 400;
+  line-height: 1.45;
+  margin-bottom: 1.2rem;
+}
+
+h2, h3, h4 {
+  font-family: "Georgia", "Times New Roman", serif;
+  color: #0f172a;
+  margin-top: 2.1rem;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 0.35rem;
+}
+
+.quarto-title-meta {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.85rem 0;
+  margin-bottom: 1.75rem;
+}
+
+/* Abstract Box (styles both Quarto native YAML abstract and custom div) */
+.quarto-title-meta + .abstract,
+div.abstract,
+.abstract-box {
+  background: var(--surface-soft);
+  border-left: 4px solid var(--accent-navy);
+  padding: 1.15rem 1.45rem;
+  border-radius: 0 8px 8px 0;
+  margin: 1.2rem 0 1.8rem 0;
+  font-size: 0.96rem;
+  color: #1e293b;
+}
+
+div.abstract .block-title,
+.abstract-box .abstract-heading {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.8rem;
+  color: var(--accent-navy);
+  margin-bottom: 0.45rem;
+}
+
+/* Executive KPI Grid */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0 2rem 0;
+}
+
+.kpi-card {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-top: 3px solid var(--accent-navy);
+  border-radius: 8px;
+  padding: 1rem 1.15rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.kpi-card .kpi-value {
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: var(--accent-navy);
+  line-height: 1.15;
+}
+
+.kpi-card .kpi-label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  margin-top: 0.3rem;
+}
+
+.kpi-card .kpi-sub {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  margin-top: 0.2rem;
+}
+
+/* Academic Tables */
+.table-scroll {
+  overflow-x: auto;
+  margin: 1.1rem 0 1.6rem 0;
+}
+
+table.academic-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.89rem;
+  line-height: 1.4;
+  border-top: 2px solid #1e293b;
+  border-bottom: 2px solid #1e293b;
+}
+
+table.academic-table thead th {
+  background: #f8fafc;
+  color: #0f172a;
+  font-weight: 600;
+  padding: 0.62rem 0.65rem;
+  border-bottom: 1.5px solid #94a3b8;
+  white-space: nowrap;
+}
+
+table.academic-table tbody td {
+  padding: 0.52rem 0.65rem;
+  border-bottom: 1px solid #eef2f7;
+  vertical-align: middle;
+}
+
+table.academic-table tr.row-canonarc {
+  background-color: rgba(235, 245, 251, 0.45);
+}
+
+table.academic-table tr.row-canonarc td {
+  border-bottom: 1px solid #cbd5e1;
+}
+
+table.academic-table tr.row-human {
+  background-color: #f0fdf9;
+}
+
+table.academic-table tr.row-human td {
+  border-top: 1.5px solid #117a65;
+  border-bottom: 1.5px solid #117a65;
+  color: #0f3d33;
+}
+
+table.academic-table tr.row-human td.model-cell {
+  background-color: #f0fdf9;
+}
+
+.badge-human {
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+}
+
+table.academic-table tr.group-end td {
+  border-bottom: 1.5px solid #94a3b8;
+}
+
+table.academic-table td.model-cell {
+  background: #ffffff;
+  border-right: 1px solid #e2e8f0;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.num-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.delta-pos {
+  color: var(--accent-teal);
+  font-weight: 700;
+}
+
+.ci-note {
+  font-size: 0.77rem;
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+.model-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.12rem 0.45rem;
+  border-radius: 4px;
+  margin-top: 0.2rem;
+}
+
+.badge-local {
+  background: #e8f8f5;
+  color: #0e6251;
+  border: 1px solid #a3e4d7;
+}
+
+.badge-cloud {
+  background: #fef5e7;
+  color: #935116;
+  border: 1px solid #fad7a0;
+}
+
+/* Worked Dialogue Case Study Boxes */
+.dialogue-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.1rem;
+  margin: 1.2rem 0;
+}
+
+@media (max-width: 860px) {
+  .dialogue-compare {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dialogue-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 1rem 1.1rem;
+  background: #ffffff;
+  font-size: 0.87rem;
+}
+
+.dialogue-panel.panel-raw {
+  border-top: 3px solid var(--accent-brick);
+}
+
+.dialogue-panel.panel-arc {
+  border-top: 3px solid var(--accent-navy);
+  background: #fbfdff;
+}
+
+.dialogue-panel h5 {
+  font-family: "Inter", sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  margin-top: 0;
+  margin-bottom: 0.6rem;
+}
+
+.gap-marker {
+  display: block;
+  background: #fffbeb;
+  border: 1px dashed #d97706;
+  color: #92400e;
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  margin: 0.45rem 0;
+}
+
+.verdict-bad {
+  margin-top: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  background: #fdf2f2;
+  border-left: 3px solid var(--accent-brick);
+  border-radius: 4px;
+  font-size: 0.83rem;
+}
+
+.verdict-good {
+  margin-top: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  background: #ecfdf5;
+  border-left: 3px solid var(--accent-teal);
+  border-radius: 4px;
+  font-size: 0.83rem;
+}
